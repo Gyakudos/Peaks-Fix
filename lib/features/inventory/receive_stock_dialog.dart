@@ -95,6 +95,105 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
     return total;
   }
 
+  Future<void> _pickMany() async {
+    final used = {
+      for (final l in _lines)
+        if (l.partId != null) l.partId!
+    };
+    final chosen = <int>{};
+    final search = TextEditingController();
+    final picked = await showDialog<Set<int>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final terms = search.text.toLowerCase().trim();
+          final shown = [
+            for (final p in _known)
+              if (!used.contains(p.id) &&
+                  (terms.isEmpty ||
+                      '${p.sku ?? ''} ${p.name} ${p.brand ?? ''}'
+                          .toLowerCase()
+                          .contains(terms)))
+                p,
+          ];
+          return AlertDialog(
+            title: const Text('Add items to this shipment'),
+            content: SizedBox(
+              width: 520,
+              height: 440,
+              child: Column(
+                children: [
+                  TextField(
+                    key: const Key('receive-pick-search'),
+                    controller: search,
+                    onChanged: (_) => setLocal(() {}),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        for (final p in shown)
+                          CheckboxListTile(
+                            key: Key('receive-pick-${p.id}'),
+                            dense: true,
+                            value: chosen.contains(p.id),
+                            title: Text(p.name),
+                            subtitle: Text(
+                              [if (p.sku != null) p.sku!, 'On hand ${p.stock}']
+                                  .join(' · '),
+                            ),
+                            onChanged: (v) => setLocal(() {
+                              v == true
+                                  ? chosen.add(p.id)
+                                  : chosen.remove(p.id);
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('receive-pick-done'),
+                onPressed: () => Navigator.of(dialogContext).pop(chosen),
+                child: Text('Add ${chosen.length}'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    search.dispose();
+    if (picked == null || picked.isEmpty || !mounted) return;
+    setState(() {
+      // Reuse an untouched blank line first.
+      if (_lines.length == 1 &&
+          _lines.first.partId == null &&
+          _lines.first.cost.text.isEmpty) {
+        _lines.removeAt(0).dispose();
+      }
+      for (final id in picked) {
+        final line = _Line()..partId = id;
+        final part = _part(id);
+        if (part != null) {
+          line.cost.text = (part.rawCostCents / 100).toStringAsFixed(2);
+        }
+        _lines.add(line);
+      }
+    });
+  }
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -218,6 +317,13 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
                         onPressed: _pickDate,
                         icon: const Icon(Icons.event),
                         label: Text('Received $date'),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.tonalIcon(
+                        key: const Key('receive-pick-many'),
+                        onPressed: _pickMany,
+                        icon: const Icon(Icons.checklist),
+                        label: const Text('Add many items'),
                       ),
                       const SizedBox(width: 12),
                       TextButton.icon(
