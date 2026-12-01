@@ -11,6 +11,7 @@ import 'host_photos.dart';
 import 'mobile_browse.dart';
 import 'mobile_new_ticket.dart';
 import 'mobile_report_tab.dart';
+import 'mobile_update.dart';
 
 String _money(int cents) => '\$${(cents / 100).toStringAsFixed(2)}';
 
@@ -102,8 +103,14 @@ class _MobileTicketListState extends State<MobileTicketList> {
               onPressed: () => setState(() => _showFinished = !_showFinished),
             ),
           PopupMenuButton<String>(
-            onSelected: (_) => widget.onSignOut(),
+            onSelected: (v) => v == 'update'
+                ? checkForPhoneUpdate(context)
+                : widget.onSignOut(),
             itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'update',
+                child: Text('Check for update'),
+              ),
               PopupMenuItem(
                 value: 'out',
                 child: Text('Sign out ${widget.staffName}'),

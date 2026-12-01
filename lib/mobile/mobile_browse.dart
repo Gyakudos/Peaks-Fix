@@ -63,7 +63,7 @@ class MobileInventoryPage extends StatefulWidget {
 
 class _MobileInventoryPageState extends State<MobileInventoryPage> {
   String _search = '';
-  bool _merch = false;
+  String _section = 'parts';
 
   bool _match(String query, List<String?> fields) =>
       query.isEmpty ||
@@ -76,13 +76,16 @@ class _MobileInventoryPageState extends State<MobileInventoryPage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: SegmentedButton<bool>(
+          child: SegmentedButton<String>(
+            showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: false, label: Text('Parts')),
-              ButtonSegment(value: true, label: Text('Merch')),
+              ButtonSegment(value: 'parts', label: Text('Parts')),
+              ButtonSegment(value: 'labour', label: Text('Labour')),
+              ButtonSegment(value: 'supplies', label: Text('Supplies')),
+              ButtonSegment(value: 'merch', label: Text('Merch')),
             ],
-            selected: {_merch},
-            onSelectionChanged: (v) => setState(() => _merch = v.first),
+            selected: {_section},
+            onSelectionChanged: (v) => setState(() => _section = v.first),
           ),
         ),
         Padding(
@@ -98,12 +101,16 @@ class _MobileInventoryPageState extends State<MobileInventoryPage> {
             onChanged: (v) => setState(() => _search = v),
           ),
         ),
-        Expanded(child: _merch ? _merchList(query) : _partsList(query)),
+        Expanded(
+          child: _section == 'merch'
+              ? _merchList(query)
+              : _partsList(query, _section),
+        ),
       ],
     );
   }
 
-  Widget _partsList(String query) {
+  Widget _partsList(String query, String section) {
     return StreamBuilder<List<InventoryPart>>(
       stream: widget.repository.watchInventoryParts(),
       builder: (context, snapshot) {
@@ -115,11 +122,18 @@ class _MobileInventoryPageState extends State<MobileInventoryPage> {
         }
         final parts = [
           for (final p in snapshot.data!)
-            if (_match(
-                query, [p.name, p.sku, p.location, p.category, p.description]))
+            if (switch (section) {
+                  'labour' => isLabourCategory(p.category),
+                  'supplies' => isShopSupplyCategory(p.category),
+                  _ => !isLabourCategory(p.category) &&
+                      !isShopSupplyCategory(p.category),
+                } &&
+                _match(query,
+                    [p.name, p.sku, p.location, p.category, p.description]))
               p,
         ];
-        if (parts.isEmpty) return const Center(child: Text('No parts'));
+        if (parts.isEmpty) return const Center(child: Text('Nothing found'));
+        final labour = section == 'labour';
         return ListView.separated(
           itemCount: parts.length,
           separatorBuilder: (_, __) => const Divider(height: 1),
@@ -130,16 +144,23 @@ class _MobileInventoryPageState extends State<MobileInventoryPage> {
               title: Text(p.name),
               subtitle: Text([
                 if ((p.sku ?? '').isNotEmpty) 'SKU ${p.sku}',
-                if ((p.location ?? '').isNotEmpty) 'Location ${p.location}',
-                'Retail ${_money(p.retailPriceCents)}',
+                if (labour && p.jobLevel != null) jobLevelLabel(p.jobLevel!),
+                if (!labour && (p.location ?? '').isNotEmpty)
+                  'Location ${p.location}',
+                if (section == 'supplies' && !p.chargeShopSupply)
+                  'Not billed'
+                else
+                  'Retail ${_money(p.retailPriceCents)}',
               ].join(' · ')),
-              trailing: Text(
-                '${p.stock}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: low ? Theme.of(context).colorScheme.error : null,
-                ),
-              ),
+              trailing: labour
+                  ? null
+                  : Text(
+                      '${p.stock}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: low ? Theme.of(context).colorScheme.error : null,
+                      ),
+                    ),
             );
           },
         );
