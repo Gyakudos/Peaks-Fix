@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart';
 // ignore: experimental_member_use
 import 'package:drift/remote.dart';
 import 'package:path/path.dart' as p;
@@ -30,6 +29,26 @@ enum NetworkMode {
 const int defaultHostPort = 8765;
 const String _keyHeader = 'x-shop-key';
 const String _schemaHeader = 'x-shop-schema';
+const String _tokenHeader = 'x-shop-token';
+
+/// Receives and serves ticket photos for phones, which have no access to the
+/// host's photo folder.
+class HostPhotoHandler {
+  const HostPhotoHandler({required this.save, required this.resolve});
+
+  /// Saves an uploaded photo. [target] is `slot` (checklist photo, [number] is
+  /// its sort order) or `technical` ([number] is an optional parent entry).
+  final Future<void> Function({
+    required int ticketId,
+    required String target,
+    required int? number,
+    required Uint8List bytes,
+    required String extension,
+  }) save;
+
+  /// The file for a stored photo path, or null when it is not a ticket photo.
+  final Future<File?> Function(String path) resolve;
+}
 
 /// Cloud settings, kept in a small file beside the app's data rather than in
 /// the database, because a client PC has no local database to put them in.
@@ -39,9 +58,23 @@ class NetworkSettings {
     this.port = defaultHostPort,
     this.key = '',
     this.hostAddress = '',
+    this.deviceToken = '',
+    this.staffId = '',
+    this.staffName = '',
+    this.signedIn = false,
   });
 
   final NetworkMode mode;
+
+  /// Phone only: the permanent Device Link token for this employee.
+  final String deviceToken;
+
+  /// Phone only: the employee this phone is linked to.
+  final String staffId;
+  final String staffName;
+
+  /// Phone only: the employee entered their password and stays signed in.
+  final bool signedIn;
 
   /// Port the host listens on.
   final int port;
@@ -57,12 +90,20 @@ class NetworkSettings {
     int? port,
     String? key,
     String? hostAddress,
+    String? deviceToken,
+    String? staffId,
+    String? staffName,
+    bool? signedIn,
   }) =>
       NetworkSettings(
         mode: mode ?? this.mode,
         port: port ?? this.port,
         key: key ?? this.key,
         hostAddress: hostAddress ?? this.hostAddress,
+        deviceToken: deviceToken ?? this.deviceToken,
+        staffId: staffId ?? this.staffId,
+        staffName: staffName ?? this.staffName,
+        signedIn: signedIn ?? this.signedIn,
       );
 
   Map<String, Object?> toJson() => {
@@ -70,6 +111,10 @@ class NetworkSettings {
         'port': port,
         'key': key,
         'hostAddress': hostAddress,
+        'deviceToken': deviceToken,
+        'staffId': staffId,
+        'staffName': staffName,
+        'signedIn': signedIn,
       };
 
   static NetworkSettings fromJson(Map<String, Object?> json) => NetworkSettings(
@@ -80,6 +125,10 @@ class NetworkSettings {
         port: json['port'] is int ? json['port'] as int : defaultHostPort,
         key: json['key'] as String? ?? '',
         hostAddress: json['hostAddress'] as String? ?? '',
+        deviceToken: json['deviceToken'] as String? ?? '',
+        staffId: json['staffId'] as String? ?? '',
+        staffName: json['staffName'] as String? ?? '',
+        signedIn: json['signedIn'] == true,
       );
 
   /// A new random shop key.
@@ -175,29 +224,104 @@ class ShopHost {
     required int port,
     required String key,
     required int schemaVersion,
+    Future<bool> Function(String token)? authorizeToken,
+    HostPhotoHandler? photos,
   }) async {
     final http = await HttpServer.bind(InternetAddress.anyIPv4, port);
     final host = ShopHost._(http);
-    http.listen((request) async {
+
+    Future<bool> authorized(HttpRequest request) async {
       final presented = request.headers.value(_keyHeader) ?? '';
-      final schema = request.headers.value(_schemaHeader) ?? '';
-      if (!WebSocketTransformer.isUpgradeRequest(request) ||
-          key.isEmpty ||
-          !_sameSecret(presented, key)) {
-        request.response.statusCode = HttpStatus.unauthorized;
+      if (key.isNotEmpty && _sameSecret(presented, key)) return true;
+      final token = request.headers.value(_tokenHeader) ?? '';
+      return token.isNotEmpty &&
+          authorizeToken != null &&
+          await authorizeToken(token);
+    }
+
+    Future<void> reply(HttpRequest request, int status) async {
+      request.response.statusCode = status;
+      await request.response.close();
+    }
+
+    Future<void> handlePhoto(HttpRequest request) async {
+      final handler = photos;
+      if (handler == null) return reply(request, HttpStatus.notFound);
+      if (request.method == 'GET') {
+        final path = request.uri.queryParameters['path'] ?? '';
+        final file = await handler.resolve(path);
+        if (file == null || !await file.exists()) {
+          return reply(request, HttpStatus.notFound);
+        }
+        final lower = path.toLowerCase();
+        request.response.headers.contentType = lower.endsWith('.png')
+            ? ContentType('image', 'png')
+            : lower.endsWith('.webp')
+                ? ContentType('image', 'webp')
+                : ContentType('image', 'jpeg');
+        await request.response.addStream(file.openRead());
         await request.response.close();
         return;
       }
-      if (schema != '$schemaVersion') {
-        request.response.statusCode = HttpStatus.conflict;
-        await request.response.close();
-        return;
+      if (request.method == 'POST') {
+        final ticketId = int.tryParse(request.uri.pathSegments.last);
+        final target = request.uri.queryParameters['target'] ?? '';
+        final extension =
+            (request.uri.queryParameters['ext'] ?? 'jpg').toLowerCase();
+        if (ticketId == null ||
+            !const {'slot', 'technical'}.contains(target) ||
+            !const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+          return reply(request, HttpStatus.badRequest);
+        }
+        if (request.contentLength > 25 * 1024 * 1024) {
+          return reply(request, HttpStatus.requestEntityTooLarge);
+        }
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in request) {
+          builder.add(chunk);
+          if (builder.length > 25 * 1024 * 1024) {
+            return reply(request, HttpStatus.requestEntityTooLarge);
+          }
+        }
+        try {
+          await handler.save(
+            ticketId: ticketId,
+            target: target,
+            number: int.tryParse(request.uri.queryParameters['n'] ?? ''),
+            bytes: builder.takeBytes(),
+            extension: extension,
+          );
+        } catch (_) {
+          return reply(request, HttpStatus.internalServerError);
+        }
+        return reply(request, HttpStatus.ok);
       }
-      final socket = await WebSocketTransformer.upgrade(request);
-      socket.pingInterval = const Duration(seconds: 20);
-      host._clients++;
-      final channel = _driftChannel(IOWebSocketChannel(socket));
-      unawaited(server.serve(channel).whenComplete(() => host._clients--));
+      return reply(request, HttpStatus.methodNotAllowed);
+    }
+
+    http.listen((request) async {
+      try {
+        if (!await authorized(request)) {
+          return await reply(request, HttpStatus.unauthorized);
+        }
+        if (request.uri.pathSegments.firstOrNull == 'photo') {
+          return await handlePhoto(request);
+        }
+        if (!WebSocketTransformer.isUpgradeRequest(request)) {
+          return await reply(request, HttpStatus.unauthorized);
+        }
+        final schema = request.headers.value(_schemaHeader) ?? '';
+        if (schema != '$schemaVersion') {
+          return await reply(request, HttpStatus.conflict);
+        }
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.pingInterval = const Duration(seconds: 20);
+        host._clients++;
+        final channel = _driftChannel(IOWebSocketChannel(socket));
+        unawaited(server.serve(channel).whenComplete(() => host._clients--));
+      } catch (_) {
+        // A dropped request must not take the host down.
+      }
     });
     return host;
   }
@@ -239,7 +363,10 @@ Future<AppDatabase> connectToHost(NetworkSettings settings) async {
   final socket = IOWebSocketChannel.connect(
     Uri.parse('ws://$withPort/vola'),
     headers: {
-      _keyHeader: settings.key,
+      if (settings.deviceToken.isNotEmpty)
+        _tokenHeader: settings.deviceToken
+      else
+        _keyHeader: settings.key,
       _schemaHeader: '${AppDatabase.currentSchemaVersion}',
     },
     pingInterval: const Duration(seconds: 20),
@@ -250,7 +377,10 @@ Future<AppDatabase> connectToHost(NetworkSettings settings) async {
   } on WebSocketChannelException catch (error) {
     final text = '${error.inner ?? error.message}';
     if (text.contains('401')) {
-      throw const HostConnectionException('The shop key was not accepted.');
+      throw const HostConnectionException(
+        'The shop key or device link was not accepted. If this is a phone, '
+        'ask your admin for a new Device Link.',
+      );
     }
     if (text.contains('409')) {
       throw const HostConnectionException(

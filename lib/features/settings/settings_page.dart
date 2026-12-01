@@ -18,6 +18,7 @@ import '../../shell/app_access.dart';
 import 'device_catalog_section.dart';
 import 'inventory_file_section.dart';
 import 'deposit_section.dart';
+import 'device_links_dialog.dart';
 import 'documents_folder_section.dart';
 import 'printer_section.dart';
 import 'shop_identity_section.dart';
@@ -1565,6 +1566,17 @@ class _CloudSettingsState extends State<_CloudSettings> {
           const Text(
             'This PC must stay on and running the app. Allow the app through '
             'the firewall on private networks when Windows asks.',
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('cloud-device-links'),
+            onPressed: () => showDeviceLinksDialog(
+              context,
+              addresses: _addresses,
+              port: _settings.port,
+            ),
+            icon: const Icon(Icons.phone_android),
+            label: const Text('Phone Device Links'),
           ),
         ] else
           Padding(

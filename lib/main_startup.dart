@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'data/database.dart';
+import 'data/device_links.dart';
+import 'data/photo_store.dart';
+import 'data/tickets_repository.dart';
 import 'data/shop_network.dart';
 import 'shell/app_access.dart';
 
@@ -28,6 +31,35 @@ Future<String?> openConfiguredDatabase(NetworkSettings settings) async {
           port: settings.port,
           key: settings.key,
           schemaVersion: AppDatabase.currentSchemaVersion,
+          authorizeToken: (token) async =>
+              await AppDatabase.instance.deviceLinkForToken(token) != null,
+          photos: HostPhotoHandler(
+            resolve: PhotoStore.fileIfStored,
+            save: ({
+              required ticketId,
+              required target,
+              required number,
+              required bytes,
+              required extension,
+            }) async {
+              final repo = DriftTicketsRepository(AppDatabase.instance);
+              if (target == 'slot') {
+                await repo.savePhotoSlot(
+                  ticketId: ticketId,
+                  sortOrder: number ?? 0,
+                  bytes: bytes,
+                  extension: extension,
+                );
+              } else {
+                await repo.addTechnicalPhoto(
+                  ticketId: ticketId,
+                  bytes: bytes,
+                  extension: extension,
+                  parentEntryId: number,
+                );
+              }
+            },
+          ),
         );
       } catch (error) {
         hostStartError = 'Could not share on port ${settings.port}: $error';

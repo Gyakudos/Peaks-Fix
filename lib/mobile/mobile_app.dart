@@ -1,0 +1,340 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../data/database.dart';
+import '../data/device_links.dart';
+import '../data/shop_network.dart';
+import '../data/tickets_repository.dart';
+import '../main_startup.dart';
+import '../shell/app_access.dart';
+import 'host_photos.dart';
+import 'mobile_ticket_page.dart';
+
+/// The phone app: link once, sign in once, then work tickets.
+class MobileApp extends StatelessWidget {
+  const MobileApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Peaks Fix',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorSchemeSeed: const Color(0xFF1B6B5A),
+        useMaterial3: true,
+      ),
+      home: const MobileRoot(),
+    );
+  }
+}
+
+enum _Phase { loading, unlinked, error, signIn, ready }
+
+class MobileRoot extends StatefulWidget {
+  const MobileRoot({super.key});
+
+  @override
+  State<MobileRoot> createState() => _MobileRootState();
+}
+
+class _MobileRootState extends State<MobileRoot> {
+  _Phase _phase = _Phase.loading;
+  NetworkSettings _settings = const NetworkSettings();
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    setState(() => _phase = _Phase.loading);
+    _settings = await NetworkSettings.load();
+    if (_settings.deviceToken.isEmpty) {
+      setState(() => _phase = _Phase.unlinked);
+      return;
+    }
+    final problem = await openConfiguredDatabase(_settings);
+    if (!mounted) return;
+    if (problem != null) {
+      setState(() {
+        _error = problem;
+        _phase = _Phase.error;
+      });
+      return;
+    }
+    setState(() => _phase = _settings.signedIn ? _Phase.ready : _Phase.signIn);
+  }
+
+  Future<void> _link(ParsedDeviceLink link) async {
+    _settings = NetworkSettings(
+      mode: NetworkMode.client,
+      port: link.port,
+      hostAddress: link.host,
+      deviceToken: link.token,
+      staffId: link.staffId,
+      staffName: link.staffName,
+    );
+    await _settings.save();
+    await _start();
+  }
+
+  Future<void> _unlink() async {
+    _settings = const NetworkSettings();
+    await _settings.save();
+    setState(() => _phase = _Phase.unlinked);
+  }
+
+  Future<void> _signedIn() async {
+    _settings = _settings.copyWith(signedIn: true);
+    await _settings.save();
+    setState(() => _phase = _Phase.ready);
+  }
+
+  Future<void> _signOut() async {
+    _settings = _settings.copyWith(signedIn: false);
+    await _settings.save();
+    setState(() => _phase = _Phase.signIn);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    switch (_phase) {
+      case _Phase.loading:
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      case _Phase.unlinked:
+        return LinkScreen(onLink: _link);
+      case _Phase.error:
+        return Scaffold(
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(Icons.cloud_off, size: 48),
+                  const SizedBox(height: 16),
+                  Text(
+                    "Can't reach the shop",
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '$_error\n\nCheck that Tailscale is on and the shop PC is '
+                    'running.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    key: const Key('mobile-retry'),
+                    onPressed: _start,
+                    child: const Text('Try again'),
+                  ),
+                  TextButton(
+                    key: const Key('mobile-unlink'),
+                    onPressed: _unlink,
+                    child: const Text('Unlink this device'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      case _Phase.signIn:
+        return SignInScreen(
+          staffId: _settings.staffId,
+          staffName: _settings.staffName,
+          onSignedIn: _signedIn,
+          onUnlink: _unlink,
+        );
+      case _Phase.ready:
+        return MobileTicketList(
+          repository: DriftTicketsRepository(AppDatabase.instance),
+          photos: HostPhotos(_settings),
+          staffName: _settings.staffName,
+          onSignOut: _signOut,
+        );
+    }
+  }
+}
+
+class LinkScreen extends StatefulWidget {
+  const LinkScreen({super.key, required this.onLink});
+
+  final Future<void> Function(ParsedDeviceLink link) onLink;
+
+  @override
+  State<LinkScreen> createState() => _LinkScreenState();
+}
+
+class _LinkScreenState extends State<LinkScreen> {
+  final _text = TextEditingController();
+  String? _problem;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (data?.text != null) _text.text = data!.text!;
+  }
+
+  void _submit() {
+    final link = parseDeviceLink(_text.text);
+    if (link == null) {
+      setState(() => _problem = "That isn't a valid Device Link.");
+      return;
+    }
+    widget.onLink(link);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Link this phone',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Ask your admin for your Device Link, then paste it here. '
+                'You only need to do this once.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('mobile-link-field'),
+                controller: _text,
+                minLines: 2,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: 'Device Link',
+                  errorText: _problem,
+                  suffixIcon: IconButton(
+                    tooltip: 'Paste',
+                    icon: const Icon(Icons.paste),
+                    onPressed: _paste,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('mobile-link-submit'),
+                onPressed: _submit,
+                child: const Text('Link'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SignInScreen extends StatefulWidget {
+  const SignInScreen({
+    super.key,
+    required this.staffId,
+    required this.staffName,
+    required this.onSignedIn,
+    required this.onUnlink,
+  });
+
+  final String staffId;
+  final String staffName;
+  final Future<void> Function() onSignedIn;
+  final Future<void> Function() onUnlink;
+
+  @override
+  State<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends State<SignInScreen> {
+  final _password = TextEditingController();
+  String? _problem;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    final accounts = await loadStaffAccounts(AppDatabase.instance);
+    final matches = accounts.where((a) => a.id == widget.staffId);
+    final ok =
+        matches.isNotEmpty && matches.first.checkPassword(_password.text);
+    if (!mounted) return;
+    if (ok) {
+      await widget.onSignedIn();
+    } else {
+      setState(() {
+        _busy = false;
+        _problem = matches.isEmpty
+            ? 'This employee no longer exists. Ask for a new link.'
+            : 'Wrong password.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Hi ${widget.staffName}',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                key: const Key('mobile-password'),
+                controller: _password,
+                obscureText: true,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: 'Password',
+                  errorText: _problem,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('mobile-sign-in'),
+                onPressed: _busy ? null : _submit,
+                child: const Text('Sign in'),
+              ),
+              TextButton(
+                onPressed: widget.onUnlink,
+                child: const Text('Not you? Unlink this device'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

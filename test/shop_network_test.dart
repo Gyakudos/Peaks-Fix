@@ -57,4 +57,77 @@ void main() {
             .then((r) => r.statusCode),
         401);
   });
+
+  test('a device token connects; photos upload and download over http',
+      () async {
+    final server = DriftServer(NativeDatabase.memory());
+    final saved = <String>[];
+    final tmp = await Directory.systemTemp.createTemp('photos');
+    addTearDown(() => tmp.delete(recursive: true));
+    final file = File('${tmp.path}\\a.jpg')..writeAsBytesSync([1, 2, 3]);
+    final host = await ShopHost.start(
+      server: server,
+      port: 0,
+      key: 'secret',
+      schemaVersion: AppDatabase.currentSchemaVersion,
+      authorizeToken: (token) async => token == 'good',
+      photos: HostPhotoHandler(
+        resolve: (path) async => path == 'a.jpg' ? file : null,
+        save: ({
+          required ticketId,
+          required target,
+          required number,
+          required bytes,
+          required extension,
+        }) async =>
+            saved.add('$ticketId/$target/$number/${bytes.length}/$extension'),
+      ),
+    );
+    addTearDown(host.stop);
+    final settings = NetworkSettings(
+      mode: NetworkMode.client,
+      port: host.port,
+      hostAddress: '127.0.0.1',
+      deviceToken: 'good',
+    );
+    final client = await connectToHost(settings);
+    addTearDown(client.close);
+    expect(await client.select(client.tickets).get(), isEmpty);
+    expect(
+      connectToHost(settings.copyWith(deviceToken: 'revoked')),
+      throwsA(isA<HostConnectionException>()),
+    );
+
+    Future<HttpClientResponse> send(String method, String path, String token,
+        [List<int> body = const []]) async {
+      final http = HttpClient();
+      final req = await http.openUrl(
+        method,
+        Uri.parse('http://127.0.0.1:${host.port}$path'),
+      );
+      req.headers.set('x-shop-token', token);
+      req.add(body);
+      return req.close();
+    }
+
+    final up = await send(
+        'POST', '/photo/5?target=slot&n=2&ext=png', 'good', [9, 9, 9, 9]);
+    expect(up.statusCode, 200);
+    expect(saved, ['5/slot/2/4/png']);
+    expect(
+      (await send('POST', '/photo/5?target=slot', 'bad', [1])).statusCode,
+      401,
+    );
+    expect(
+      (await send('POST', '/photo/5?target=evil', 'good', [1])).statusCode,
+      400,
+    );
+    final down = await send('GET', '/photo?path=a.jpg', 'good');
+    expect(down.statusCode, 200);
+    expect(await down.fold<int>(0, (n, c) => n + c.length), 3);
+    expect(
+      (await send('GET', '/photo?path=..%2Fsecret', 'good')).statusCode,
+      404,
+    );
+  });
 }

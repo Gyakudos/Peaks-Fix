@@ -20,6 +20,14 @@ class PhotoStore {
     return dir;
   }
 
+  /// The file at [path] when it lies inside the photo folder, else null.
+  static Future<File?> fileIfStored(String path) async {
+    if (path.isEmpty) return null;
+    final root = p.normalize((await _root()).absolute.path);
+    final full = p.normalize(File(path).absolute.path);
+    return p.isWithin(root, full) ? File(full) : null;
+  }
+
   static Future<Directory> ticketDirectory(int ticketId) async {
     final dir = Directory(p.join((await _root()).path, 'ticket_$ticketId'));
     await dir.create(recursive: true);
