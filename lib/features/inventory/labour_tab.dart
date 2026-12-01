@@ -5,6 +5,7 @@ import '../../data/shop_scope.dart';
 import '../../data/tickets_repository.dart';
 import '../../shell/app_access.dart';
 import 'add_inventory_part_dialog.dart';
+import 'info_block.dart';
 
 class LabourTab extends StatelessWidget {
   const LabourTab({super.key});
@@ -136,17 +137,30 @@ class LabourTab extends StatelessWidget {
                       ListTile(
                         leading: const Icon(Icons.engineering_outlined),
                         title: Text(part.name),
-                        subtitle: Text([
-                          if (part.description != null &&
-                              part.description!.trim().isNotEmpty)
-                            part.description!.trim(),
-                          if (part.sku != null) 'SKU ${part.sku}',
-                          'Labour Cost ${_money(part.retailPriceCents)}',
-                          if (part.jobLevel != null)
-                            jobLevelLabel(part.jobLevel!),
-                          if ((included[part.id] ?? const []).isNotEmpty)
-                            'Includes ${(included[part.id] ?? const []).map((item) => '${item.quantity} × ${names[item.partId] ?? 'part #${item.partId}'}').join(', ')}',
-                        ].join(' · ')),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text([
+                              if (part.description != null &&
+                                  part.description!.trim().isNotEmpty)
+                                part.description!.trim(),
+                              if (part.jobLevel != null)
+                                jobLevelLabel(part.jobLevel!),
+                              if ((included[part.id] ?? const []).isNotEmpty)
+                                'Includes ${(included[part.id] ?? const []).map((item) => '${item.quantity} × ${names[item.partId] ?? 'part #${item.partId}'}').join(', ')}',
+                            ].join(' · ')),
+                            const SizedBox(height: 6),
+                            InventoryInfoBlocks(
+                              keyPrefix: 'labour',
+                              id: part.id,
+                              sku: part.sku,
+                              costLabel: '',
+                              costCents: 0,
+                              retailLabel: 'Labour Cost',
+                              retailCents: part.retailPriceCents,
+                            ),
+                          ],
+                        ),
                         trailing: Wrap(
                           crossAxisAlignment: WrapCrossAlignment.center,
                           spacing: 4,
@@ -190,6 +204,4 @@ class LabourTab extends StatelessWidget {
       ),
     );
   }
-
-  String _money(int cents) => '\$${(cents / 100).toStringAsFixed(2)}';
 }
