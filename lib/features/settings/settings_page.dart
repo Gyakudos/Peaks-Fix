@@ -1624,6 +1624,32 @@ class _CloudSettingsState extends State<_CloudSettings> {
           ),
         ],
         const SizedBox(height: 12),
+        if (mode != NetworkMode.standalone)
+          ExpansionTile(
+            key: const Key('cloud-remote-help'),
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Connect from outside the shop (Tailscale)'),
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text(
+                '1. Make a free account at tailscale.com and install Tailscale '
+                'on the host PC and on each remote PC. Sign in to the same '
+                'account on all of them.\n'
+                '2. On the host PC, open Tailscale and copy its address (it '
+                'starts with 100.). It is also listed above if found.\n'
+                '3. On each remote PC, set this app to Client mode, enter '
+                'that 100. address as the host address, and type the shop '
+                'key.\n'
+                '4. Keep the host PC on and running the app. Allow the app '
+                'through the Windows firewall when asked.\n\n'
+                'Tailscale encrypts the connection and nothing is opened to '
+                'the public internet, so do not forward the port on your '
+                'router.',
+              ),
+            ],
+          ),
+        const SizedBox(height: 4),
         FilledButton(
           key: const Key('cloud-save'),
           onPressed: _save,
