@@ -139,7 +139,8 @@ class _DeviceLinksDialogState extends State<_DeviceLinksDialog> {
                     child: QrImageView(
                       key: const Key('device-link-qr'),
                       data: _newLink!,
-                      size: 220,
+                      size: 300,
+                      errorCorrectionLevel: QrErrorCorrectLevel.L,
                     ),
                   ),
                 ),

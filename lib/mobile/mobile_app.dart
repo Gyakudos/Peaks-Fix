@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../data/database.dart';
@@ -269,36 +270,95 @@ class _ScanPage extends StatefulWidget {
 }
 
 class _ScanPageState extends State<_ScanPage> {
+  final _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+    detectionSpeed: DetectionSpeed.normal,
+  );
   bool _done = false;
+  String _hint = 'Point the camera at the QR code. Hold steady, about 20 cm '
+      'from the screen.';
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _found(BarcodeCapture capture) {
     if (_done) return;
     for (final code in capture.barcodes) {
       final value = code.rawValue;
-      if (value != null && parseDeviceLink(value) != null) {
+      if (value == null) continue;
+      if (parseDeviceLink(value) != null) {
         _done = true;
         Navigator.of(context).pop(value);
         return;
       }
+      setState(() => _hint = "That QR code isn't a Peaks Fix Device Link.");
     }
+  }
+
+  Future<void> _fromPhoto() async {
+    final shot = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (shot == null) return;
+    final capture = await _controller.analyzeImage(shot.path);
+    if (!mounted) return;
+    if (capture == null || capture.barcodes.isEmpty) {
+      setState(() => _hint = 'No QR code found in that picture.');
+      return;
+    }
+    _found(capture);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Scan your Device Link')),
-      body: MobileScanner(
-        onDetect: _found,
-        errorBuilder: (context, error) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'The camera is not available. Allow camera access in Settings, '
-              'or paste the link instead.\n(${error.errorCode.name})',
-              textAlign: TextAlign.center,
+      appBar: AppBar(
+        title: const Text('Scan your Device Link'),
+        actions: [
+          IconButton(
+            tooltip: 'Flashlight',
+            icon: const Icon(Icons.flashlight_on),
+            onPressed: _controller.toggleTorch,
+          ),
+          IconButton(
+            tooltip: 'Use a saved picture',
+            icon: const Icon(Icons.photo_library),
+            onPressed: _fromPhoto,
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: _found,
+            errorBuilder: (context, error) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'The camera is not available. Allow camera access in '
+                  'Settings, or paste the link instead.\n'
+                  '(${error.errorCode.name})',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             ),
           ),
-        ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: double.infinity,
+              color: Colors.black54,
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                _hint,
+                style: const TextStyle(color: Colors.white),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
