@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
+import '../../data/deposit_rules.dart';
 import '../../data/partners.dart';
 import '../payments/card_payment.dart';
 import '../../data/photo_templates.dart';
@@ -37,7 +38,32 @@ class _NewRepairPageState extends State<NewRepairPage> {
   final TextEditingController _complaint = TextEditingController();
   final TextEditingController _deposit = TextEditingController(text: '45.00');
   PaymentMethod _depositMethod = PaymentMethod.card;
-  static const int _minimumDepositCents = 4500;
+  DepositRules _depositRules = const DepositRules();
+
+  int get _minimumDepositCents => _depositRules.centsFor(_category);
+
+  static String _money(int cents) => '\$${_centsText(cents)}';
+
+  static String _centsText(int cents) => (cents / 100).toStringAsFixed(2);
+
+  Future<void> _loadDepositRules() async {
+    try {
+      final rules = await loadDepositRules(AppDatabase.instance);
+      if (!mounted) return;
+      setState(() {
+        _depositRules = rules;
+        _deposit.text = _centsText(_minimumDepositCents);
+      });
+    } catch (_) {}
+  }
+
+  /// Moves the deposit to the new category's minimum unless it was edited.
+  void _syncDepositToCategory(int previousMinimum) {
+    if (_depositCents() == previousMinimum) {
+      _deposit.text = _centsText(_minimumDepositCents);
+    }
+  }
+
   late Future<(List<DeviceOption>, List<String>)> _catalogFuture;
   bool _catalogRequested = false;
 
@@ -66,6 +92,7 @@ class _NewRepairPageState extends State<NewRepairPage> {
   void initState() {
     super.initState();
     _loadPartners();
+    _loadDepositRules();
   }
 
   Future<void> _loadPartners() async {
@@ -164,6 +191,7 @@ class _NewRepairPageState extends State<NewRepairPage> {
   }
 
   void _selectCategory(String? category) {
+    final previousMinimum = _minimumDepositCents;
     setState(() {
       _customerDeviceId = null;
       _category = category;
@@ -172,6 +200,7 @@ class _NewRepairPageState extends State<NewRepairPage> {
       _modelName = null;
       _side = null;
       _otherDevice = false;
+      _syncDepositToCategory(previousMinimum);
     });
   }
 
@@ -324,9 +353,11 @@ class _NewRepairPageState extends State<NewRepairPage> {
     final catalogModel = catalog
         .where((candidate) => candidate.modelId == device.modelId)
         .firstOrNull;
+    final previousMinimum = _minimumDepositCents;
     setState(() {
       _customerDeviceId = device.id;
       _category = device.category ?? catalogModel?.category;
+      _syncDepositToCategory(previousMinimum);
       _brand = catalogModel?.brand;
       _modelId = device.modelId;
       _modelName = device.modelName ?? catalogModel?.modelName;
@@ -384,7 +415,8 @@ class _NewRepairPageState extends State<NewRepairPage> {
     }
     final deposit = _depositCents();
     if (deposit == null || deposit < _minimumDepositCents) {
-      return 'A deposit of at least \$45.00 is required to drop off a device.';
+      return 'A deposit of at least ${_money(_minimumDepositCents)} is required '
+          'to drop off a device.';
     }
     return null;
   }

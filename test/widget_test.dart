@@ -17,6 +17,7 @@ import 'package:vola_fix/data/warranty.dart';
 import 'package:vola_fix/features/checkout/checkout_page.dart';
 import 'package:vola_fix/features/tickets/required_parts_dialog.dart';
 import 'package:vola_fix/features/tickets/ticket_detail_page.dart';
+import 'package:vola_fix/features/tickets/ticket_payments_panel.dart';
 import 'package:vola_fix/features/tickets/tickets_page.dart';
 
 /// Stands in for SQLite so these tests never open a database file.
@@ -666,6 +667,33 @@ class FakeTicketsRepository implements TicketsRepository {
       kind: PaymentKind.deposit,
     );
     ticketPayments.putIfAbsent(ticketId, () => []).add(entry);
+    _paymentUpdates[ticketId]
+        ?.add(List.unmodifiable(ticketPayments[ticketId]!));
+  }
+
+  @override
+  Future<void> updateTicketDeposit(int paymentId, int amountCents) async {
+    for (final entry in ticketPayments.entries) {
+      final index = entry.value.indexWhere((p) => p.id == paymentId);
+      if (index < 0) continue;
+      final old = entry.value[index];
+      entry.value[index] = PaymentEntry(
+        id: old.id,
+        at: old.at,
+        amountCents: amountCents,
+        method: old.method,
+        kind: old.kind,
+      );
+      _paymentUpdates[entry.key]?.add(List.unmodifiable(entry.value));
+    }
+  }
+
+  @override
+  Future<void> deleteTicketDeposit(int paymentId) async {
+    for (final entry in ticketPayments.entries) {
+      entry.value.removeWhere((p) => p.id == paymentId);
+      _paymentUpdates[entry.key]?.add(List.unmodifiable(entry.value));
+    }
   }
 
   @override
@@ -3049,6 +3077,8 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.ensureVisible(find.byKey(const Key('report2-expand')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('report2-expand')));
     await tester.pumpAndSettle();
     expect(
@@ -3330,6 +3360,8 @@ void main() {
       250,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.byKey(const Key('complete-report1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('complete-report1')));
     await tester.pumpAndSettle();
     expect(repository.report1Writes.single.completed, isTrue);
@@ -3339,6 +3371,8 @@ void main() {
       -250,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.byKey(const Key('reopen-report1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('reopen-report1')));
     await tester.pumpAndSettle();
 
@@ -3453,6 +3487,56 @@ void main() {
     expect(find.byKey(const Key('complete-report2')), findsOneWidget);
   });
 
+  testWidgets('payments panel adds a payment and shows what is paid',
+      (WidgetTester tester) async {
+    final repository = FakeTicketsRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TicketPaymentsPanel(
+              ticketId: 7,
+              ticketNumber: 'PF-000007',
+              repository: repository,
+              keyPrefix: 'test',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No payments received yet.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('test-payment-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('payment-add-amount')), '20');
+    await tester.tap(find.byKey(const Key('payment-add-save')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('test-payment-paid'))).data,
+      '\$20.00',
+    );
+    expect(repository.ticketPayments[7], hasLength(1));
+
+    await tester.tap(find.byKey(const Key('payment-edit-1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('payment-edit-amount')), '35');
+    await tester.tap(find.byKey(const Key('payment-edit-save')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('test-payment-paid'))).data,
+      '\$35.00',
+    );
+
+    await tester.tap(find.byKey(const Key('payment-delete-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('payment-delete-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('No payments received yet.'), findsOneWidget);
+    expect(repository.ticketPayments[7], isEmpty);
+  });
+
   testWidgets('report 3 completion sends the ticket to checkout',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1400, 3000);
@@ -3481,6 +3565,8 @@ void main() {
       250,
       scrollable: ticketScroll,
     );
+    await tester.ensureVisible(complete3);
+    await tester.pumpAndSettle();
     await tester.tap(complete3);
     await tester.pumpAndSettle();
     expect(find.text('Send to checkout?'), findsOneWidget);

@@ -3367,6 +3367,25 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Corrects the amount of a deposit-kind payment.
+  Future<void> updateTicketDeposit(int paymentId, int amountCents) async {
+    if (amountCents < 1) {
+      throw ArgumentError.value(amountCents, 'amountCents', 'must be positive');
+    }
+    await (update(payments)
+          ..where((p) =>
+              p.id.equals(paymentId) & p.kind.equalsValue(PaymentKind.deposit)))
+        .write(PaymentsCompanion(amountCents: Value(amountCents)));
+  }
+
+  /// Removes a deposit-kind payment entered by mistake.
+  Future<void> deleteTicketDeposit(int paymentId) async {
+    await (delete(payments)
+          ..where((p) =>
+              p.id.equals(paymentId) & p.kind.equalsValue(PaymentKind.deposit)))
+        .go();
+  }
+
   /// Gives money back on a ticket; it can never exceed what was paid net of
   /// earlier refunds.
   Future<void> recordTicketRefund({

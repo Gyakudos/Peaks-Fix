@@ -784,6 +784,10 @@ abstract class TicketsRepository {
     required PaymentMethod method,
   });
 
+  Future<void> updateTicketDeposit(int paymentId, int amountCents);
+
+  Future<void> deleteTicketDeposit(int paymentId);
+
   Future<void> setSupplyLineCharged(int ticketItemId, bool charged);
 
   /// Opens a quote ticket (no intake) for building up an invoice.
@@ -1422,6 +1426,14 @@ class DriftTicketsRepository implements TicketsRepository {
         amountCents: amountCents,
         method: method,
       );
+
+  @override
+  Future<void> updateTicketDeposit(int paymentId, int amountCents) =>
+      _db.updateTicketDeposit(paymentId, amountCents);
+
+  @override
+  Future<void> deleteTicketDeposit(int paymentId) =>
+      _db.deleteTicketDeposit(paymentId);
 
   @override
   Future<void> setSupplyLineCharged(int ticketItemId, bool charged) =>

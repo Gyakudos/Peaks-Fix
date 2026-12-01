@@ -14,6 +14,7 @@ import '../capture/phone_capture_dialog.dart';
 import 'print_menu.dart';
 import 'ticket_dates_panel.dart';
 import 'technical_report_editor.dart';
+import 'ticket_payments_panel.dart';
 import 'ticket_widgets.dart';
 
 /// One job: identity, fault, status and the three report stages.
@@ -873,6 +874,12 @@ class _ReportsCard extends StatelessWidget {
                       initialNotes: intakeNotes,
                     ),
                     const SizedBox(height: 10),
+                    TicketPaymentsPanel(
+                      ticketId: ticketId,
+                      ticketNumber: ticketNumber,
+                      repository: repository,
+                      keyPrefix: 'report1',
+                    ),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: PrintEmailButtons(
@@ -953,6 +960,12 @@ class _ReportsCard extends StatelessWidget {
                               device: device,
                               repository: repository,
                             ),
+                            TicketPaymentsPanel(
+                              ticketId: ticketId,
+                              ticketNumber: ticketNumber,
+                              repository: repository,
+                              keyPrefix: 'report2',
+                            ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(40, 0, 8, 12),
                               child: Column(
@@ -1026,6 +1039,12 @@ class _ReportsCard extends StatelessWidget {
                         customerName: customerName,
                         device: device,
                         repository: repository,
+                      ),
+                      TicketPaymentsPanel(
+                        ticketId: ticketId,
+                        ticketNumber: ticketNumber,
+                        repository: repository,
+                        keyPrefix: 'report3',
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(40, 8, 8, 12),
