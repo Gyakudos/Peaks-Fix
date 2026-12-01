@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/database.dart';
 import '../../data/deposit_rules.dart';
 import '../../data/partners.dart';
+import '../../data/partner_tracking.dart';
 import '../payments/card_payment.dart';
 import '../../data/photo_templates.dart';
 import '../../data/shop_scope.dart';
@@ -87,10 +88,15 @@ class _NewRepairPageState extends State<NewRepairPage> {
   int? _customerId;
   List<Partner> _partners = const [];
   Partner? _partner;
+  List<PartnerTag> _trackingTags = const [];
+  PartnerTag? _trackingTag;
 
   @override
   void initState() {
     super.initState();
+    loadPartnerTags(AppDatabase.instance).then((tags) {
+      if (mounted) setState(() => _trackingTags = tags);
+    });
     _loadPartners();
     _loadDepositRules();
   }
@@ -496,6 +502,13 @@ class _NewRepairPageState extends State<NewRepairPage> {
           partnerLabourPercent: partner.labourDiscountPercent,
         );
       }
+      if (_partner != null && _trackingTag != null) {
+        await assignTrackingNumber(
+          AppDatabase.instance,
+          ticketId: created.id,
+          code: _trackingTag!.code,
+        );
+      }
       if (_partner == null) {
         await repository.recordTicketDeposit(
           ticketId: created.id,
@@ -620,6 +633,32 @@ class _NewRepairPageState extends State<NewRepairPage> {
                               setState(() => _partner = value),
                         ),
                         const SizedBox(height: 12),
+                        if (_partner != null && _trackingTags.isNotEmpty) ...[
+                          DropdownButtonFormField<PartnerTag?>(
+                            key: const Key('intake-tracking-tag'),
+                            initialValue: _trackingTag,
+                            decoration: const InputDecoration(
+                              labelText: 'Tracking tag (console)',
+                              helperText: 'Gives the job a PF<tag>-000001 '
+                                  'tracking number.',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              const DropdownMenuItem<PartnerTag?>(
+                                value: null,
+                                child: Text('No tracking number'),
+                              ),
+                              for (final tag in _trackingTags)
+                                DropdownMenuItem<PartnerTag?>(
+                                  value: tag,
+                                  child: Text('${tag.code} · ${tag.label}'),
+                                ),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _trackingTag = value),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                       ],
                       Autocomplete<CustomerRecord>(
                         textEditingController: _customer,

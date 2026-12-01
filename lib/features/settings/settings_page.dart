@@ -26,7 +26,14 @@ import 'warranty_disclaimer_section.dart';
 import 'my_account_page.dart';
 import 'section_heading.dart';
 
-const _staffJobs = ['Admin', 'Front Desk', 'Tech 3', 'Tech 2', 'Tech 1'];
+const _staffJobs = [
+  'Admin',
+  'Front Desk',
+  'Tech 3',
+  'Tech 2',
+  'Tech 1',
+  'Partner',
+];
 const _invalidPayMessage =
     'Enter an hourly pay of \$0 or more, or leave it blank.';
 
@@ -398,6 +405,15 @@ class _AddStaffDialogState extends State<_AddStaffDialog> {
                 if (job != null) setState(() => _job = job);
               },
             ),
+            if (_job == 'Partner')
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'A Partner sees only the Partners tab: their own jobs and '
+                  "reports. Use the partner's exact name from Manage "
+                  'partners so their jobs match.',
+                ),
+              ),
             const SizedBox(height: 16),
             TextField(
               key: const Key('staff-rate-field'),

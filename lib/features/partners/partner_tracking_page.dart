@@ -1,8 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 
 import '../../data/database.dart';
+import '../../data/print_documents.dart';
+import '../../data/shop_scope.dart';
 import '../../data/financials.dart';
 import '../../data/partner_totals.dart';
+import '../../data/partner_tracking.dart';
 import '../../data/partners.dart';
 import '../../shell/app_access.dart';
 import '../tickets/ticket_detail_page.dart';
@@ -27,10 +33,56 @@ class _PartnerTrackingPageState extends State<PartnerTrackingPage> {
   late final Stream<List<FinancialTicket>> _jobs = _database.watchPartnerJobs();
   FinancialPeriod _period = FinancialPeriod.thisMonth;
   List<Partner> _partners = const [];
+  List<PartnerTag> _tags = const [];
+  Map<int, String> _numbers = const {};
+
+  Future<void> _loadTracking() async {
+    final tags = await loadPartnerTags(_database);
+    final numbers = await loadTrackingNumbers(_database);
+    if (mounted) {
+      setState(() {
+        _tags = tags;
+        _numbers = numbers;
+      });
+    }
+  }
+
+  Future<void> _manageTags() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _TagsDialog(database: _database),
+    );
+    await _loadTracking();
+  }
+
+  Future<void> _assign(int ticketId) async {
+    if (_tags.isEmpty) {
+      await _manageTags();
+      if (_tags.isEmpty) return;
+    }
+    if (!mounted) return;
+    final tag = await showDialog<PartnerTag>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Tracking tag'),
+        children: [
+          for (final tag in _tags)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, tag),
+              child: Text('${tag.code} · ${tag.label}'),
+            ),
+        ],
+      ),
+    );
+    if (tag == null) return;
+    await assignTrackingNumber(_database, ticketId: ticketId, code: tag.code);
+    await _loadTracking();
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadTracking();
     loadPartners(_database).then((partners) {
       if (mounted) setState(() => _partners = partners);
     });
@@ -50,6 +102,16 @@ class _PartnerTrackingPageState extends State<PartnerTrackingPage> {
         ],
       ),
       actions: [
+        if (ownName == null)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: OutlinedButton.icon(
+              key: const Key('partners-tags'),
+              onPressed: _manageTags,
+              icon: const Icon(Icons.sell_outlined),
+              label: const Text('Tracking tags'),
+            ),
+          ),
         if (ownName == null)
           Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -121,7 +183,14 @@ class _PartnerTrackingPageState extends State<PartnerTrackingPage> {
                     child: ListTile(
                       key: Key('partner-job-${job.ticketId}'),
                       onTap: ownName != null
-                          ? null
+                          ? () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => PartnerReportsPage(
+                                    ticketId: job.ticketId,
+                                    title: _numbers[job.ticketId] ?? job.number,
+                                  ),
+                                ),
+                              )
                           : () => Navigator.of(context).push<void>(
                                 MaterialPageRoute(
                                   builder: (_) => TicketDetailPage(
@@ -130,8 +199,8 @@ class _PartnerTrackingPageState extends State<PartnerTrackingPage> {
                                 ),
                               ),
                       title: Text(
-                        '${job.number} · ${job.partnerName} · '
-                        '${job.device}',
+                        '${_numbers[job.ticketId] ?? job.number} · '
+                        '${job.partnerName} · ${job.device}',
                       ),
                       subtitle: Text(
                         '${job.status.label} · '
@@ -139,9 +208,22 @@ class _PartnerTrackingPageState extends State<PartnerTrackingPage> {
                         'parts at cost ${_money(job.costCents)} · '
                         'labour ${_money(job.servicesRevenueCents)}',
                       ),
-                      trailing: Text(
-                        'Billed ${_money(job.revenueCents)}',
-                        style: Theme.of(context).textTheme.titleSmall,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (ownName == null &&
+                              !_numbers.containsKey(job.ticketId))
+                            IconButton(
+                              key: Key('partner-assign-${job.ticketId}'),
+                              tooltip: 'Assign tracking number',
+                              icon: const Icon(Icons.sell_outlined),
+                              onPressed: () => _assign(job.ticketId),
+                            ),
+                          Text(
+                            'Billed ${_money(job.revenueCents)}',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -223,4 +305,199 @@ class _TotalsCard extends StatelessWidget {
 String _money(int cents) {
   final sign = cents < 0 ? '-' : '';
   return '$sign\$${(cents.abs() / 100).toStringAsFixed(2)}';
+}
+
+/// Read-only view of a job's reports, for a signed-in partner.
+class PartnerReportsPage extends StatefulWidget {
+  const PartnerReportsPage({
+    super.key,
+    required this.ticketId,
+    required this.title,
+  });
+
+  final int ticketId;
+  final String title;
+
+  @override
+  State<PartnerReportsPage> createState() => _PartnerReportsPageState();
+}
+
+class _PartnerReportsPageState extends State<PartnerReportsPage> {
+  static const _kinds = [
+    PrintKind.report1,
+    PrintKind.report2,
+    PrintKind.report3,
+  ];
+  PrintKind _kind = PrintKind.report3;
+
+  Future<Uint8List> _build() async {
+    final data = await loadTicketPrintData(
+      ShopScope.of(context),
+      AppDatabase.instance,
+      widget.ticketId,
+    );
+    if (data == null) throw StateError('This job no longer exists.');
+    return buildTicketPdf(data, _kind);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: SegmentedButton<PrintKind>(
+              segments: [
+                for (final kind in _kinds)
+                  ButtonSegment(value: kind, label: Text(kind.label)),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (v) => setState(() => _kind = v.first),
+            ),
+          ),
+          Expanded(
+            child: PdfPreview(
+              key: ValueKey(_kind),
+              build: (_) => _build(),
+              canChangePageFormat: false,
+              canChangeOrientation: false,
+              canDebug: false,
+              pdfFileName: '${widget.title}-${_kind.name}.pdf',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TagsDialog extends StatefulWidget {
+  const _TagsDialog({required this.database});
+
+  final AppDatabase database;
+
+  @override
+  State<_TagsDialog> createState() => _TagsDialogState();
+}
+
+class _TagsDialogState extends State<_TagsDialog> {
+  final _code = TextEditingController();
+  final _label = TextEditingController();
+  List<PartnerTag> _tags = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    loadPartnerTags(widget.database).then((tags) {
+      if (mounted) setState(() => _tags = tags);
+    });
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _label.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final code = cleanTagCode(_code.text);
+    final label = _label.text.trim();
+    if (code.isEmpty || label.isEmpty) return;
+    final next = [
+      for (final tag in _tags)
+        if (tag.code != code) tag,
+      PartnerTag(code: code, label: label),
+    ];
+    await savePartnerTags(widget.database, next);
+    _code.clear();
+    _label.clear();
+    setState(() => _tags = next..sort((a, b) => a.code.compareTo(b.code)));
+  }
+
+  Future<void> _remove(PartnerTag tag) async {
+    final next = [
+      for (final t in _tags)
+        if (t.code != tag.code) t,
+    ];
+    await savePartnerTags(widget.database, next);
+    setState(() => _tags = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tracking tags'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'A tag names a console line. Tag OGX (Original Xbox) numbers '
+              'jobs PFOGX-000001, PFOGX-000002 and so on.',
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final tag in _tags)
+                    ListTile(
+                      dense: true,
+                      title: Text('PF${tag.code}-000000'),
+                      subtitle: Text(tag.label),
+                      trailing: IconButton(
+                        tooltip: 'Remove tag',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _remove(tag),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Row(
+              children: [
+                SizedBox(
+                  width: 90,
+                  child: TextField(
+                    key: const Key('tag-code'),
+                    controller: _code,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(labelText: 'Tag'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const Key('tag-label'),
+                    controller: _label,
+                    decoration: const InputDecoration(
+                      labelText: 'Console (e.g. Original Xbox)',
+                    ),
+                    onSubmitted: (_) => _add(),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('tag-add'),
+                  tooltip: 'Add tag',
+                  icon: const Icon(Icons.add),
+                  onPressed: _add,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
 }
