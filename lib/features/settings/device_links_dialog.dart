@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../data/database.dart';
 import '../../data/device_links.dart';
@@ -130,6 +131,19 @@ class _DeviceLinksDialogState extends State<_DeviceLinksDialog> {
                 const SizedBox(height: 12),
                 const Text('Copied to the clipboard. It is only shown once:'),
                 SelectableText(_newLink!, key: const Key('device-link-text')),
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(8),
+                    child: QrImageView(
+                      key: const Key('device-link-qr'),
+                      data: _newLink!,
+                      size: 220,
+                    ),
+                  ),
+                ),
+                const Center(child: Text('Or scan this with the phone app.')),
               ],
               const Divider(height: 32),
               Text(

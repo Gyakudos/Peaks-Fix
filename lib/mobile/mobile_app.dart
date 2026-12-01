@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../data/database.dart';
 import '../data/device_links.dart';
@@ -185,6 +186,15 @@ class _LinkScreenState extends State<LinkScreen> {
     if (data?.text != null) _text.text = data!.text!;
   }
 
+  Future<void> _scan() async {
+    final text = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const _ScanPage()),
+    );
+    if (text == null) return;
+    _text.text = text;
+    _submit();
+  }
+
   void _submit() {
     final link = parseDeviceLink(_text.text);
     if (link == null) {
@@ -231,12 +241,62 @@ class _LinkScreenState extends State<LinkScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton(
+              FilledButton.icon(
+                key: const Key('mobile-link-scan'),
+                onPressed: _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Scan QR code'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
                 key: const Key('mobile-link-submit'),
                 onPressed: _submit,
                 child: const Text('Link'),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanPage extends StatefulWidget {
+  const _ScanPage();
+
+  @override
+  State<_ScanPage> createState() => _ScanPageState();
+}
+
+class _ScanPageState extends State<_ScanPage> {
+  bool _done = false;
+
+  void _found(BarcodeCapture capture) {
+    if (_done) return;
+    for (final code in capture.barcodes) {
+      final value = code.rawValue;
+      if (value != null && parseDeviceLink(value) != null) {
+        _done = true;
+        Navigator.of(context).pop(value);
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scan your Device Link')),
+      body: MobileScanner(
+        onDetect: _found,
+        errorBuilder: (context, error) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'The camera is not available. Allow camera access in Settings, '
+              'or paste the link instead.\n(${error.errorCode.name})',
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       ),
