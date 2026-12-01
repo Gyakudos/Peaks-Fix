@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
 import '../../data/shop_scope.dart';
+import '../../data/stock_receipts.dart';
 import '../../data/tickets_repository.dart';
 import '../../shell/app_access.dart';
 import 'add_inventory_part_dialog.dart';
 import 'adjust_stock_dialog.dart';
 import 'info_block.dart';
+import 'receive_stock_dialog.dart';
+import 'stock_ledger_dialog.dart';
 import 'labour_tab.dart';
 
 /// True when every word in [query] appears in the part's ID, brand, name,
@@ -148,6 +151,24 @@ class _PartsTabState extends State<PartsTab> {
                       ),
                     ),
                     const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      key: const Key('inventory-stock-ledger'),
+                      onPressed: () => showStockLedgerDialog(context),
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('Ledger'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      key: const Key('inventory-receive-stock'),
+                      onPressed: () => showReceiveStockDialog(
+                        context,
+                        repository: repository,
+                        onSaveReceipt: AppDatabase.instance.saveStockReceipt,
+                      ),
+                      icon: const Icon(Icons.move_to_inbox_outlined),
+                      label: const Text('Receive Stock'),
+                    ),
+                    const SizedBox(width: 8),
                     FilledButton.icon(
                       key: const Key('inventory-add-part'),
                       onPressed: () => showAddInventoryPartDialog(
