@@ -74,6 +74,14 @@ class _MobileTicketListState extends State<MobileTicketList> {
             child: StreamBuilder<List<TicketBoardEntry>>(
               stream: widget.repository.watchBoard(),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text("Couldn't load tickets: ${snapshot.error}"),
+                    ),
+                  );
+                }
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }

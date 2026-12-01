@@ -402,6 +402,18 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   Future<void> _submit() async {
+    try {
+      await _attempt().timeout(const Duration(seconds: 30));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _problem = "Couldn't sign in: $error";
+      });
+    }
+  }
+
+  Future<void> _attempt() async {
     setState(() {
       _busy = true;
       _problem = null;
@@ -453,7 +465,13 @@ class _SignInScreenState extends State<SignInScreen> {
               FilledButton(
                 key: const Key('mobile-sign-in'),
                 onPressed: _busy ? null : _submit,
-                child: const Text('Sign in'),
+                child: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Sign in'),
               ),
               TextButton(
                 onPressed: widget.onUnlink,
