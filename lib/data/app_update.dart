@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// Shown bottom-right of the main window; matches the GitHub release tag.
-const String appBuildVersion = '0.06.03.11.26';
+const String appBuildVersion = '001.000.000.2026';
 
 const _releasesApi =
     'https://api.github.com/repos/Gyakudos/Peaks-Fix/releases/latest';
@@ -22,8 +22,9 @@ class AppRelease {
   final DateTime? publishedAt;
 }
 
-/// Versions look like `0.05.03.11.26`: two build numbers, then day, month and
-/// two-digit year. The date decides which is newer, then the build numbers.
+/// Versions are `Major.Minor.Sub.Year` (for example `001.000.000.2026`). The
+/// older `0.05.03.11.26` form (build numbers, then day, month, year) is still
+/// understood, and any new-style version is newer than an old-style one.
 bool isNewerVersion(String current, String latest) {
   List<int>? parse(String v) {
     final parts = v
@@ -32,7 +33,9 @@ bool isNewerVersion(String current, String latest) {
         .split('.')
         .map(int.tryParse)
         .toList();
-    if (parts.length != 5 || parts.any((p) => p == null)) return null;
+    if (parts.length < 4 || parts.length > 5 || parts.any((p) => p == null)) {
+      return null;
+    }
     return parts.cast<int>();
   }
 
@@ -40,6 +43,15 @@ bool isNewerVersion(String current, String latest) {
   final b = parse(latest);
   if (a == null || b == null) {
     return latest.trim().isNotEmpty && latest.trim() != current.trim();
+  }
+  if (a.length != b.length) return b.length == 4;
+  if (a.length == 4) {
+    // Year first, then major, minor and sub.
+    for (final index in [3, 0, 1, 2]) {
+      final byPart = b[index].compareTo(a[index]);
+      if (byPart != 0) return byPart > 0;
+    }
+    return false;
   }
   int date(List<int> p) => (p[4] * 10000) + (p[3] * 100) + p[2];
   final byDate = date(b).compareTo(date(a));
