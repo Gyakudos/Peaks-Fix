@@ -10,6 +10,7 @@ import '../data/tickets_repository.dart';
 import 'host_photos.dart';
 import 'mobile_browse.dart';
 import 'mobile_new_ticket.dart';
+import 'mobile_quote.dart';
 import 'mobile_report_tab.dart';
 import 'mobile_update.dart';
 
@@ -41,13 +42,23 @@ class _MobileTicketListState extends State<MobileTicketList> {
   void _openTicket(BuildContext context, TicketBoardEntry t) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MobileTicketPage(
-          ticket: t,
-          repository: widget.repository,
-          photos: widget.photos,
-        ),
+        builder: (_) => t.status == TicketStatus.quote
+            ? MobileQuotePage(ticketId: t.id, repository: widget.repository)
+            : MobileTicketPage(
+                ticket: t,
+                repository: widget.repository,
+                photos: widget.photos,
+              ),
       ),
     );
+  }
+
+  Future<void> _newQuote(BuildContext context) async {
+    final id = await startMobileQuote(context, widget.repository);
+    if (id == null || !context.mounted) return;
+    final board = await widget.repository.watchBoard().first;
+    final created = board.where((t) => t.id == id).firstOrNull;
+    if (created != null && context.mounted) _openTicket(context, created);
   }
 
   Future<void> _newTicket(BuildContext context) async {
@@ -66,11 +77,26 @@ class _MobileTicketListState extends State<MobileTicketList> {
   Widget build(BuildContext context) {
     return Scaffold(
       floatingActionButton: _tab == 0
-          ? FloatingActionButton.extended(
-              key: const Key('mobile-new-ticket'),
-              onPressed: () => _newTicket(context),
-              icon: const Icon(Icons.add),
-              label: const Text('New ticket'),
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FloatingActionButton.extended(
+                  key: const Key('mobile-new-quote'),
+                  heroTag: 'mobile-new-quote',
+                  onPressed: () => _newQuote(context),
+                  icon: const Icon(Icons.request_quote_outlined),
+                  label: const Text('Quote'),
+                ),
+                const SizedBox(height: 12),
+                FloatingActionButton.extended(
+                  key: const Key('mobile-new-ticket'),
+                  heroTag: 'mobile-new-ticket',
+                  onPressed: () => _newTicket(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('New ticket'),
+                ),
+              ],
             )
           : null,
       bottomNavigationBar: NavigationBar(
@@ -161,7 +187,9 @@ class _MobileTicketListState extends State<MobileTicketList> {
                           final query = _search.trim().toLowerCase();
                           final tickets = [
                             for (final t in snapshot.data!)
-                              if ((_showFinished || t.status.isActive) &&
+                              if ((_showFinished ||
+                                      t.status.isActive ||
+                                      t.status == TicketStatus.quote) &&
                                   (query.isEmpty ||
                                       '${t.number} ${t.customerName} ${t.device}'
                                           .toLowerCase()
@@ -187,15 +215,7 @@ class _MobileTicketListState extends State<MobileTicketList> {
                                 ),
                                 isThreeLine: true,
                                 trailing: Text(t.status.label),
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => MobileTicketPage(
-                                      ticket: t,
-                                      repository: widget.repository,
-                                      photos: widget.photos,
-                                    ),
-                                  ),
-                                ),
+                                onTap: () => _openTicket(context, t),
                               );
                             },
                           );
@@ -530,25 +550,36 @@ class _PaymentsTab extends StatelessWidget {
   }
 }
 
+/// Picks a part or labour item and adds it to [ticketId]'s invoice.
+Future<void> showMobilePartPicker(
+  BuildContext context, {
+  required TicketsRepository repository,
+  required int ticketId,
+}) async {
+  final part = await showModalBottomSheet<InventoryPart>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => _PartPicker(repository: repository),
+  );
+  if (part == null) return;
+  await repository.addRequiredPart(
+    ticketId: ticketId,
+    partId: part.id,
+    quantity: 1,
+  );
+}
+
 class _PartsTab extends StatelessWidget {
   const _PartsTab({required this.ticketId, required this.repository});
 
   final int ticketId;
   final TicketsRepository repository;
 
-  Future<void> _add(BuildContext context) async {
-    final part = await showModalBottomSheet<InventoryPart>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => _PartPicker(repository: repository),
-    );
-    if (part == null) return;
-    await repository.addRequiredPart(
-      ticketId: ticketId,
-      partId: part.id,
-      quantity: 1,
-    );
-  }
+  Future<void> _add(BuildContext context) => showMobilePartPicker(
+        context,
+        repository: repository,
+        ticketId: ticketId,
+      );
 
   @override
   Widget build(BuildContext context) {

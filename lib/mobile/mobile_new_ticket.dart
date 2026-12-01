@@ -6,9 +6,18 @@ import '../data/tickets_repository.dart';
 /// Phone intake: books a new ticket on the host. The deposit is taken from
 /// the ticket's Payments tab afterwards.
 class MobileNewTicketPage extends StatefulWidget {
-  const MobileNewTicketPage({super.key, required this.repository});
+  const MobileNewTicketPage({
+    super.key,
+    required this.repository,
+    this.quoteTicketId,
+    this.customerName,
+  });
 
   final TicketsRepository repository;
+
+  /// A quote being converted; its invoice lines move onto the new ticket.
+  final int? quoteTicketId;
+  final String? customerName;
 
   @override
   State<MobileNewTicketPage> createState() => _MobileNewTicketPageState();
@@ -35,6 +44,7 @@ class _MobileNewTicketPageState extends State<MobileNewTicketPage> {
   @override
   void initState() {
     super.initState();
+    _name.text = widget.customerName ?? '';
     widget.repository.deviceCatalog().then((d) {
       if (mounted) setState(() => _devices = d);
     }).catchError((_) {});
@@ -130,6 +140,9 @@ class _MobileNewTicketPageState extends State<MobileNewTicketPage> {
         serialMissing: _noSerial,
         complaint: _complaint.text,
       );
+      if (widget.quoteTicketId case final quoteId?) {
+        await repo.adoptQuote(quoteId: quoteId, ticketId: created.id);
+      }
       if (!mounted) return;
       Navigator.of(context).pop(created.id);
     } catch (error) {
