@@ -39,7 +39,7 @@ class MobileRoot extends StatefulWidget {
   State<MobileRoot> createState() => _MobileRootState();
 }
 
-class _MobileRootState extends State<MobileRoot> {
+class _MobileRootState extends State<MobileRoot> with WidgetsBindingObserver {
   _Phase _phase = _Phase.loading;
   NetworkSettings _settings = const NetworkSettings();
   String _error = '';
@@ -47,7 +47,45 @@ class _MobileRootState extends State<MobileRoot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<bool> _alive() async {
+    try {
+      await AppDatabase.instance
+          .readSetting('staff_roster', '')
+          .timeout(const Duration(seconds: 6));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Android drops idle sockets while the app is in the background, so
+  /// reconnect quietly when the old connection is no longer usable.
+  Future<void> _ensureConnected() async {
+    if (await _alive()) return;
+    final problem = await _open();
+    if (problem != null) throw StateError(problem);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_phase != _Phase.signIn && _phase != _Phase.ready) return;
+    () async {
+      if (await _alive()) return;
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      await _start();
+    }();
   }
 
   Future<String?> _open() async {
@@ -159,6 +197,7 @@ class _MobileRootState extends State<MobileRoot> {
           staffName: _settings.staffName,
           onSignedIn: _signedIn,
           onUnlink: _unlink,
+          ensureConnected: _ensureConnected,
         );
       case _Phase.ready:
         return MobileTicketList(
@@ -379,12 +418,14 @@ class SignInScreen extends StatefulWidget {
     required this.staffName,
     required this.onSignedIn,
     required this.onUnlink,
+    required this.ensureConnected,
   });
 
   final String staffId;
   final String staffName;
   final Future<void> Function() onSignedIn;
   final Future<void> Function() onUnlink;
+  final Future<void> Function() ensureConnected;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -418,6 +459,7 @@ class _SignInScreenState extends State<SignInScreen> {
       _busy = true;
       _problem = null;
     });
+    await widget.ensureConnected();
     final accounts = await loadStaffAccounts(AppDatabase.instance);
     final matches = accounts.where((a) => a.id == widget.staffId);
     final ok =
