@@ -50,6 +50,14 @@ class _MobileRootState extends State<MobileRoot> {
     _start();
   }
 
+  Future<String?> _open() async {
+    try {
+      return await openConfiguredDatabase(_settings);
+    } catch (error) {
+      return 'Something went wrong connecting: $error';
+    }
+  }
+
   Future<void> _start() async {
     setState(() => _phase = _Phase.loading);
     _settings = await NetworkSettings.load();
@@ -57,7 +65,7 @@ class _MobileRootState extends State<MobileRoot> {
       setState(() => _phase = _Phase.unlinked);
       return;
     }
-    final problem = await openConfiguredDatabase(_settings);
+    final problem = await _open();
     if (!mounted) return;
     if (problem != null) {
       setState(() {

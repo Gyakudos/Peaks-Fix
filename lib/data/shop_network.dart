@@ -392,9 +392,28 @@ Future<AppDatabase> connectToHost(NetworkSettings settings) async {
       'Could not reach $withPort. Check the address, that the host app is '
       'running, and that its firewall allows the app.',
     );
+  } on HostConnectionException {
+    rethrow;
+  } catch (error) {
+    throw HostConnectionException(
+      'Could not reach $withPort. Check the address, that Tailscale is on, '
+      'that the host app is running, and that its firewall allows the app.',
+    );
   }
-  final connection = await connectToRemoteAndInitialize(_driftChannel(socket));
-  return AppDatabase.withExecutor(connection);
+  final AppDatabase database;
+  try {
+    final connection = await connectToRemoteAndInitialize(
+      _driftChannel(socket),
+    ).timeout(const Duration(seconds: 15));
+    database = AppDatabase.withExecutor(connection);
+  } catch (error) {
+    await socket.sink.close();
+    throw HostConnectionException(
+      'Reached $withPort but the shop did not answer. Make sure the host '
+      'app is updated to the same version and restarted.',
+    );
+  }
+  return database;
 }
 
 /// IPv4 addresses of this PC, shown so the address can be typed elsewhere.
