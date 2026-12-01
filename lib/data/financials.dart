@@ -35,7 +35,17 @@ class FinancialTicket {
     this.supplyCostCents = 0,
     this.supplyQuantity = 0,
     this.supplyRevenueCents = 0,
+    this.partnerName = '',
+    this.status = TicketStatus.closed,
+    this.openedAt,
   });
+
+  /// Partner the job was done for (empty for walk-ins).
+  final String partnerName;
+  final TicketStatus status;
+
+  /// When the ticket was opened; used to place partner jobs in a period.
+  final DateTime? openedAt;
 
   final int ticketId;
   final String number;
@@ -259,7 +269,18 @@ class FinancialRefund {
 
 /// Closed-ticket money and staff hours for the Financial tab.
 extension FinancialQueries on AppDatabase {
-  Stream<List<FinancialTicket>> watchFinancialTickets() {
+  Stream<List<FinancialTicket>> watchFinancialTickets() =>
+      _watchFinancialTickets(tickets.status.equalsValue(TicketStatus.closed));
+
+  /// Every partner job, open or closed (quotes excluded), with its costs.
+  Stream<List<FinancialTicket>> watchPartnerJobs() => _watchFinancialTickets(
+        tickets.partnerName.equals('').not() &
+            tickets.status.equalsValue(TicketStatus.quote).not(),
+      );
+
+  Stream<List<FinancialTicket>> _watchFinancialTickets(
+    Expression<bool> filter,
+  ) {
     final query = select(tickets).join([
       innerJoin(
         customers,
@@ -278,7 +299,7 @@ extension FinancialQueries on AppDatabase {
         parts.id.equalsExp(ticketItems.partId),
       ),
     ])
-      ..where(tickets.status.equalsValue(TicketStatus.closed))
+      ..where(filter)
       ..orderBy([
         OrderingTerm.desc(tickets.completedAt),
         OrderingTerm.desc(tickets.id),
@@ -378,6 +399,9 @@ extension FinancialQueries on AppDatabase {
               supplyCostCents: accumulator.supplyCostCents,
               supplyQuantity: accumulator.supplyQuantity,
               supplyRevenueCents: accumulator.supplyRevenueCents,
+              partnerName: accumulator.ticket.partnerName,
+              status: accumulator.ticket.status,
+              openedAt: accumulator.ticket.createdAt,
             );
           }(),
       ]..sort((a, b) => b.closedAt.compareTo(a.closedAt));

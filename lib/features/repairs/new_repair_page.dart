@@ -413,6 +413,7 @@ class _NewRepairPageState extends State<NewRepairPage> {
     if (_complaint.text.trim().isEmpty) {
       return 'Describe the reported fault.';
     }
+    if (_partner != null) return null;
     final deposit = _depositCents();
     if (deposit == null || deposit < _minimumDepositCents) {
       return 'A deposit of at least ${_money(_minimumDepositCents)} is required '
@@ -447,13 +448,14 @@ class _NewRepairPageState extends State<NewRepairPage> {
       if (!mounted) return;
       final depositReference =
           'Deposit${DateTime.now().millisecondsSinceEpoch}';
-      final approved = await authorizeCardPayment(
-        context,
-        processor: processor,
-        method: _depositMethod,
-        amountCents: _depositCents()!,
-        reference: depositReference,
-      );
+      final approved = _partner != null ||
+          await authorizeCardPayment(
+            context,
+            processor: processor,
+            method: _depositMethod,
+            amountCents: _depositCents()!,
+            reference: depositReference,
+          );
       if (!approved) {
         if (mounted) setState(() => _saving = false);
         return;
@@ -494,12 +496,14 @@ class _NewRepairPageState extends State<NewRepairPage> {
           partnerLabourPercent: partner.labourDiscountPercent,
         );
       }
-      await repository.recordTicketDeposit(
-        ticketId: created.id,
-        amountCents: _depositCents()!,
-        method: _depositMethod,
-      );
-      await processor.attachReference(depositReference, created.number);
+      if (_partner == null) {
+        await repository.recordTicketDeposit(
+          ticketId: created.id,
+          amountCents: _depositCents()!,
+          method: _depositMethod,
+        );
+        await processor.attachReference(depositReference, created.number);
+      }
       if (!mounted) return;
       if (importPhotos) {
         final checklist =
@@ -954,59 +958,67 @@ class _NewRepairPageState extends State<NewRepairPage> {
                   _Section(
                     title: 'Deposit',
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const Key('intake-deposit'),
-                              controller: _deposit,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'Deposit',
-                                prefixText: '\$',
-                                helperText:
-                                    'Minimum \$45.00 to drop off a device. '
-                                    'Applied to the final invoice.',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<PaymentMethod>(
-                              key: const Key('intake-deposit-method'),
-                              initialValue: _depositMethod,
-                              decoration: const InputDecoration(
-                                labelText: 'Paid by',
-                              ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: PaymentMethod.cash,
-                                  child: Text('Cash'),
+                      if (_partner != null)
+                        Text(
+                          'No deposit for partner jobs. Parts are tracked at '
+                          'cost under ${_partner!.name} in the Partners tab.',
+                          key: const Key('intake-partner-no-deposit'),
+                        )
+                      else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const Key('intake-deposit'),
+                                controller: _deposit,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
                                 ),
-                                DropdownMenuItem(
-                                  value: PaymentMethod.card,
-                                  child: Text('Card'),
+                                decoration: const InputDecoration(
+                                  labelText: 'Deposit',
+                                  prefixText: '\$',
+                                  helperText:
+                                      'Minimum \$45.00 to drop off a device. '
+                                      'Applied to the final invoice.',
                                 ),
-                                DropdownMenuItem(
-                                  value: PaymentMethod.other,
-                                  child: Text('Other'),
-                                ),
-                                DropdownMenuItem(
-                                  value: PaymentMethod.eTransfer,
-                                  child: Text('E-transfer'),
-                                ),
-                              ],
-                              onChanged: (value) => setState(
-                                () => _depositMethod = value ?? _depositMethod,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonFormField<PaymentMethod>(
+                                key: const Key('intake-deposit-method'),
+                                initialValue: _depositMethod,
+                                decoration: const InputDecoration(
+                                  labelText: 'Paid by',
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: PaymentMethod.cash,
+                                    child: Text('Cash'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: PaymentMethod.card,
+                                    child: Text('Card'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: PaymentMethod.other,
+                                    child: Text('Other'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: PaymentMethod.eTransfer,
+                                    child: Text('E-transfer'),
+                                  ),
+                                ],
+                                onChanged: (value) => setState(
+                                  () =>
+                                      _depositMethod = value ?? _depositMethod,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                   const SizedBox(height: 16),

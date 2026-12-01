@@ -14,7 +14,17 @@ class Partner {
     this.partsDiscountPercent = 0,
     this.labourDiscountPercent = 0,
     this.logoPath = '',
+    this.username = '',
+    this.passwordSalt = '',
+    this.passwordHash = '',
   });
+
+  /// Login for the partner's own view of their jobs (empty = no login).
+  final String username;
+  final String passwordSalt;
+  final String passwordHash;
+
+  bool get hasLogin => username.isNotEmpty && passwordHash.isNotEmpty;
 
   /// Path of the partner's logo image, copied into the app's own folder.
   final String logoPath;
@@ -50,6 +60,9 @@ class Partner {
     int? partsDiscountPercent,
     int? labourDiscountPercent,
     String? logoPath,
+    String? username,
+    String? passwordSalt,
+    String? passwordHash,
   }) =>
       Partner(
         id: id,
@@ -59,6 +72,9 @@ class Partner {
         email: email ?? this.email,
         address: address ?? this.address,
         logoPath: logoPath ?? this.logoPath,
+        username: username ?? this.username,
+        passwordSalt: passwordSalt ?? this.passwordSalt,
+        passwordHash: passwordHash ?? this.passwordHash,
         partsDiscountPercent: partsDiscountPercent ?? this.partsDiscountPercent,
         labourDiscountPercent:
             labourDiscountPercent ?? this.labourDiscountPercent,
@@ -72,6 +88,9 @@ class Partner {
         'email': email,
         'address': address,
         'logoPath': logoPath,
+        'username': username,
+        'passwordSalt': passwordSalt,
+        'passwordHash': passwordHash,
         'partsDiscountPercent': partsDiscountPercent,
         'labourDiscountPercent': labourDiscountPercent,
       };
@@ -89,6 +108,9 @@ class Partner {
       email: json['email'] as String? ?? '',
       address: json['address'] as String? ?? '',
       logoPath: json['logoPath'] as String? ?? '',
+      username: json['username'] as String? ?? '',
+      passwordSalt: json['passwordSalt'] as String? ?? '',
+      passwordHash: json['passwordHash'] as String? ?? '',
       partsDiscountPercent: read('partsDiscountPercent'),
       labourDiscountPercent: read('labourDiscountPercent'),
     );

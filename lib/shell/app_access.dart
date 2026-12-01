@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../data/database.dart';
+import '../data/partners.dart';
 import '../data/staff_credentials.dart';
 
 /// A staff member who can log in to the app.
@@ -132,6 +133,19 @@ Future<List<StaffAccount>> loadStaffAccounts(AppDatabase database) async {
       ),
     );
   }
+  for (final partner in await loadPartners(database)) {
+    if (!partner.hasLogin) continue;
+    accounts.add(
+      StaffAccount(
+        id: 'partner-${partner.id}',
+        name: partner.name,
+        job: AppAccess.partnerJob,
+        username: partner.username,
+        passwordSalt: partner.passwordSalt,
+        passwordHash: partner.passwordHash,
+      ),
+    );
+  }
   return accounts;
 }
 
@@ -146,6 +160,7 @@ class AppAccess {
   const AppAccess.admin() : job = adminJob;
 
   static const String adminJob = 'Admin';
+  static const String partnerJob = 'Partner';
   static const Set<String> _limitedPages = {
     'Tickets',
     'Calendar',
@@ -158,8 +173,13 @@ class AppAccess {
 
   bool get isAdmin => job == adminJob;
 
-  bool canOpen(String destinationLabel) =>
-      isAdmin || _limitedPages.contains(destinationLabel);
+  bool get isPartner => job == partnerJob;
+
+  bool canOpen(String destinationLabel) {
+    if (isPartner) return destinationLabel == 'Partners';
+    if (destinationLabel == 'Partners') return isAdmin;
+    return isAdmin || _limitedPages.contains(destinationLabel);
+  }
 
   /// Editing or removing existing inventory is an admin task.
   bool get canChangeInventory => isAdmin;

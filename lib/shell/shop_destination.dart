@@ -5,6 +5,7 @@ import '../features/customers/customers_page.dart';
 import '../features/financial/financial_page.dart';
 import '../features/inventory/inventory_page.dart';
 import '../features/invoicing/invoicing_page.dart';
+import '../features/partners/partner_tracking_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/tickets/tickets_page.dart';
 
@@ -70,6 +71,12 @@ class ShopDestination {
       selectedIcon: Icons.insights,
       page: FinancialPage(),
       badge: ShopBadge.profit,
+    ),
+    ShopDestination(
+      label: 'Partners',
+      icon: Icons.business_center_outlined,
+      selectedIcon: Icons.business_center,
+      page: PartnerTrackingPage(),
     ),
     ShopDestination(
       label: 'Staff Login',

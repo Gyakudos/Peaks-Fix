@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../data/database.dart';
 import '../../data/partners.dart';
+import '../../data/staff_credentials.dart';
 import '../tickets/quote_page.dart';
 
 class PartnersPage extends StatefulWidget {
@@ -215,6 +216,8 @@ class _PartnerDialogState extends State<_PartnerDialog> {
   late final _labourDiscount = TextEditingController(
     text: '${widget.existing?.labourDiscountPercent ?? 0}',
   );
+  late final _username = TextEditingController(text: widget.existing?.username);
+  final _password = TextEditingController();
   late bool _blanket = widget.existing == null ||
       widget.existing!.partsDiscountPercent ==
           widget.existing!.labourDiscountPercent;
@@ -258,6 +261,8 @@ class _PartnerDialogState extends State<_PartnerDialog> {
       controller.dispose();
     }
     _discount.dispose();
+    _username.dispose();
+    _password.dispose();
     _labourDiscount.dispose();
     super.dispose();
   }
@@ -280,10 +285,32 @@ class _PartnerDialogState extends State<_PartnerDialog> {
       setState(() => _error = 'Discounts must be whole numbers, 0 to 100.');
       return;
     }
+    var salt = widget.existing?.passwordSalt ?? '';
+    var hash = widget.existing?.passwordHash ?? '';
+    final username = _username.text.trim();
+    if (_password.text.isNotEmpty) {
+      if (username.isEmpty) {
+        setState(() => _error = 'Enter a username for the login.');
+        return;
+      }
+      if (_password.text.length < StaffCredentials.minPasswordLength) {
+        setState(() => _error = 'Password needs at least '
+            '${StaffCredentials.minPasswordLength} characters.');
+        return;
+      }
+      salt = StaffCredentials.newSalt();
+      hash = StaffCredentials.hash(_password.text, salt);
+    } else if (username.isNotEmpty && hash.isEmpty) {
+      setState(() => _error = 'Set a password for the login.');
+      return;
+    }
     Navigator.of(context).pop(
       Partner(
         id: _id,
         name: name,
+        username: username,
+        passwordSalt: username.isEmpty ? '' : salt,
+        passwordHash: username.isEmpty ? '' : hash,
         logoPath: _logoPath,
         contact: _contact.text.trim(),
         phone: _phone.text.trim(),
@@ -373,6 +400,26 @@ class _PartnerDialogState extends State<_PartnerDialog> {
                   _labourDiscount,
                   'Discount on Labour (%)',
                 ),
+              const SizedBox(height: 4),
+              _field(
+                const Key('partner-username'),
+                _username,
+                'Login username (optional)',
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextField(
+                  key: const Key('partner-password'),
+                  controller: _password,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: widget.existing?.hasLogin == true
+                        ? 'New password (leave blank to keep)'
+                        : 'Login password',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
               if (_error != null)
                 Text(
                   _error!,
