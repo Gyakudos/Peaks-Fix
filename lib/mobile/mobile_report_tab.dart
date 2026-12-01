@@ -26,6 +26,7 @@ class MobileReportTab extends StatefulWidget {
 class _MobileReportTabState extends State<MobileReportTab> {
   final _picker = ImagePicker();
   bool _busy = false;
+  bool _draft = false;
 
   void _say(String message) {
     if (!mounted) return;
@@ -279,6 +280,33 @@ class _MobileReportTabState extends State<MobileReportTab> {
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Bench log')),
+              ButtonSegment(value: true, label: Text('Client draft')),
+            ],
+            selected: {_draft},
+            onSelectionChanged: (v) => setState(() => _draft = v.first),
+          ),
+        ),
+        Expanded(
+          child: _draft
+              ? _ClientDraft(
+                  ticketId: widget.ticketId,
+                  repository: widget.repository,
+                  image: _image,
+                )
+              : _benchLog(context),
+        ),
+      ],
+    );
+  }
+
+  Widget _benchLog(BuildContext context) {
     return StreamBuilder<List<TechnicalReportBlock>>(
       stream: widget.repository.watchTechnicalEntries(widget.ticketId),
       builder: (context, snapshot) {
@@ -354,8 +382,150 @@ class _MobileReportTabState extends State<MobileReportTab> {
                   icon: const Icon(Icons.add_a_photo_outlined),
                   label: const Text('Add photo'),
                 ),
+                OutlinedButton.icon(
+                  key: const Key('mobile-parts-invoice'),
+                  onPressed: () =>
+                      DefaultTabController.maybeOf(context)?.animateTo(3),
+                  icon: const Icon(Icons.memory_outlined),
+                  label: const Text('Parts Invoice'),
+                ),
               ],
             ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ClientDraft extends StatelessWidget {
+  const _ClientDraft({
+    required this.ticketId,
+    required this.repository,
+    required this.image,
+  });
+
+  final int ticketId;
+  final TicketsRepository repository;
+  final Widget Function(String? path, {double size}) image;
+
+  Future<void> _edit(BuildContext context, ClientReportBlock e) async {
+    final isNote = e.kind == TechnicalEntryKind.note;
+    final controller = TextEditingController(
+      text: (isNote ? e.text : e.caption) ?? '',
+    );
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isNote ? 'Client note' : 'Photo caption'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: isNote ? 3 : 1,
+          maxLines: 8,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null) return;
+    await repository.updateClientReportEntry(
+      entryId: e.id,
+      kind: e.kind,
+      text: isNote ? saved : null,
+      caption: isNote ? null : saved,
+    );
+  }
+
+  Widget _entry(BuildContext context, ClientReportBlock e) {
+    final isNote = e.kind == TechnicalEntryKind.note;
+    final text = ((isNote ? e.text : e.caption) ?? '').trim();
+    return Card(
+      key: ValueKey('mobile-client-entry-${e.id}'),
+      margin: EdgeInsets.only(
+        top: 8,
+        left: !isNote && e.parentSourceEntryId != null ? 24 : 0,
+      ),
+      child: ListTile(
+        leading:
+            isNote ? const Icon(Icons.notes) : image(e.photoPath, size: 56),
+        title: Text(
+          text.isEmpty ? (isNote ? '(empty note)' : '(no caption)') : text,
+          style: e.included
+              ? null
+              : const TextStyle(decoration: TextDecoration.lineThrough),
+        ),
+        subtitle: Text(e.included ? 'Shown to client' : 'Hidden from client'),
+        trailing: Switch(
+          value: e.included,
+          onChanged: (v) => repository.updateClientReportEntry(
+            entryId: e.id,
+            kind: e.kind,
+            included: v,
+          ),
+        ),
+        onTap: () => _edit(context, e),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<ClientReportBlock>>(
+      stream: repository.watchClientReportEntries(ticketId),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(child: Text('Could not load the client draft.'));
+        }
+        final entries = snapshot.data ?? const <ClientReportBlock>[];
+        final byParent = <int, List<ClientReportBlock>>{};
+        for (final e in entries) {
+          final parent = e.parentSourceEntryId;
+          if (e.kind == TechnicalEntryKind.photo && parent != null) {
+            byParent.putIfAbsent(parent, () => []).add(e);
+          }
+        }
+        final topLevel = [
+          for (final e in entries)
+            if (e.kind == TechnicalEntryKind.note ||
+                e.parentSourceEntryId == null)
+              e,
+        ];
+        return ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Text(
+              'Editable client draft',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Bench notes and photos sync here. Tap an entry to reword it; '
+              'use the switch to hide it from the client.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (entries.isEmpty &&
+                snapshot.connectionState != ConnectionState.waiting)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child:
+                    Text('The draft fills as you add bench notes and photos.'),
+              ),
+            for (final e in topLevel) ...[
+              _entry(context, e),
+              if (e.kind == TechnicalEntryKind.note && e.sourceEntryId != null)
+                for (final p in byParent[e.sourceEntryId!] ?? const [])
+                  _entry(context, p),
+            ],
           ],
         );
       },

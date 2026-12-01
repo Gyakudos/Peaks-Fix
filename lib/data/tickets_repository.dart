@@ -36,7 +36,12 @@ class TicketBoardEntry {
     this.deviceVariant,
     this.deviceSide,
     this.partnerName = '',
+    this.customerPhone = '',
+    this.customerEmail = '',
   });
+
+  final String customerPhone;
+  final String customerEmail;
 
   final int id;
   final String number;
@@ -2162,6 +2167,8 @@ class DriftTicketsRepository implements TicketsRepository {
       deviceVariant: ticket.deviceVariant,
       deviceSide: ticket.deviceSide,
       partnerName: ticket.partnerName,
+      customerPhone: customer.phone ?? '',
+      customerEmail: customer.email ?? '',
     );
   }
 
