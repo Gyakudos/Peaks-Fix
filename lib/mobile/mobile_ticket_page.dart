@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../data/database.dart';
 import '../data/tickets_repository.dart';
 import 'host_photos.dart';
+import 'mobile_report_tab.dart';
 
 String _money(int cents) => '\$${(cents / 100).toStringAsFixed(2)}';
 
@@ -161,13 +162,16 @@ class _MobileTicketPageState extends State<MobileTicketPage> {
   Widget build(BuildContext context) {
     final t = widget.ticket;
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: Text('${t.number} · ${t.customerName}'),
           bottom: const TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'Notes'),
+              Tab(text: 'Report'),
               Tab(text: 'Payments'),
               Tab(text: 'Parts'),
               Tab(text: 'Photos'),
@@ -177,6 +181,11 @@ class _MobileTicketPageState extends State<MobileTicketPage> {
         body: TabBarView(
           children: [
             _NotesTab(ticket: t, repository: widget.repository),
+            MobileReportTab(
+              ticketId: t.id,
+              repository: widget.repository,
+              photos: widget.photos,
+            ),
             _PaymentsTab(ticketId: t.id, repository: widget.repository),
             _PartsTab(ticketId: t.id, repository: widget.repository),
             _PhotosTab(
@@ -209,41 +218,6 @@ class _NotesTabState extends State<_NotesTab> {
   void dispose() {
     _intake.dispose();
     super.dispose();
-  }
-
-  Future<void> _editNote(TechnicalReportBlock block) async {
-    final controller = TextEditingController(text: block.text ?? '');
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Note'),
-        content: TextField(
-          key: const Key('mobile-note-field'),
-          controller: controller,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 8,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (saved == null) return;
-    await widget.repository.updateTechnicalEntry(
-      ticketId: widget.ticket.id,
-      entryId: block.id,
-      kind: TechnicalEntryKind.note,
-      text: saved,
-    );
   }
 
   @override
@@ -288,55 +262,7 @@ class _NotesTabState extends State<_NotesTab> {
           },
         ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Text(
-              'Technical notes',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              key: const Key('mobile-add-note'),
-              onPressed: () => widget.repository.addTechnicalNote(id),
-              icon: const Icon(Icons.add),
-              label: const Text('Add note'),
-            ),
-          ],
-        ),
-        StreamBuilder<List<TechnicalReportBlock>>(
-          stream: widget.repository.watchTechnicalEntries(id),
-          builder: (context, snapshot) {
-            final notes = [
-              for (final b in snapshot.data ?? const <TechnicalReportBlock>[])
-                if (b.kind == TechnicalEntryKind.note) b,
-            ];
-            if (notes.isEmpty) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('No technical notes yet.'),
-              );
-            }
-            return Column(
-              children: [
-                for (final note in notes)
-                  Card(
-                    child: ListTile(
-                      title: Text(
-                        (note.text ?? '').isEmpty ? '(empty)' : note.text!,
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Delete note',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () =>
-                            widget.repository.deleteTechnicalEntry(id, note.id),
-                      ),
-                      onTap: () => _editNote(note),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+        const Text('Bench notes and photos are in the Report tab.'),
       ],
     );
   }
@@ -684,44 +610,6 @@ class _PhotosTabState extends State<_PhotosTab> {
                     ),
                   ),
               ],
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Text(
-              'Technical photos',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              key: const Key('mobile-add-photo'),
-              onPressed:
-                  _uploading ? null : () => _capture(target: 'technical'),
-              icon: const Icon(Icons.add_a_photo),
-              label: const Text('Add photo'),
-            ),
-          ],
-        ),
-        StreamBuilder<List<TechnicalReportBlock>>(
-          stream: widget.repository.watchTechnicalEntries(widget.ticketId),
-          builder: (context, snapshot) {
-            final photos = [
-              for (final b in snapshot.data ?? const <TechnicalReportBlock>[])
-                if (b.kind == TechnicalEntryKind.photo && b.photoPath != null)
-                  b,
-            ];
-            if (photos.isEmpty) {
-              return const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('No technical photos yet.'),
-              );
-            }
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [for (final b in photos) _image(b.photoPath!)],
             );
           },
         ),
