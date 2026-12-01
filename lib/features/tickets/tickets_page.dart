@@ -12,9 +12,16 @@ import 'ticket_widgets.dart';
 
 /// The default screen: every job in the shop, grouped by workflow stage.
 class TicketsPage extends StatelessWidget {
-  const TicketsPage({super.key, this.closedOnly = false});
+  const TicketsPage({
+    super.key,
+    this.closedOnly = false,
+    this.partnerOnly = false,
+  });
 
   final bool closedOnly;
+
+  /// Shows only partner jobs (open and closed) with parts billed at cost.
+  final bool partnerOnly;
 
   static const double _maxContentWidth = 980;
 
@@ -27,14 +34,21 @@ class TicketsPage extends StatelessWidget {
       builder: (context, snapshot) {
         final allTickets = snapshot.data ?? const <TicketBoardEntry>[];
         final tickets = allTickets
-            .where((ticket) => closedOnly
-                ? ticket.status == TicketStatus.closed
-                : ticket.status != TicketStatus.closed)
+            .where((ticket) => partnerOnly
+                ? ticket.partnerName.isNotEmpty &&
+                    ticket.status != TicketStatus.quote
+                : closedOnly
+                    ? ticket.status == TicketStatus.closed
+                    : ticket.status != TicketStatus.closed)
             .toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Header(count: tickets.length, closedOnly: closedOnly),
+            _Header(
+              count: tickets.length,
+              closedOnly: closedOnly,
+              partnerOnly: partnerOnly,
+            ),
             Expanded(
               child: switch (snapshot) {
                 AsyncSnapshot(hasError: true) => const _Message(
@@ -50,10 +64,13 @@ class TicketsPage extends StatelessWidget {
                 _ when tickets.isEmpty => _Message(
                     icon: Icons.assignment_outlined,
                     title: closedOnly ? 'No closed tickets' : 'No jobs yet',
-                    body: closedOnly
-                        ? 'Closed tickets will appear here.'
-                        : 'Start with New repair. The device, its serial (or shop '
-                            'tag) and the customer go on one ticket.',
+                    body: partnerOnly
+                        ? 'Choose a partner on New repair to start a partner '
+                            'ticket. Parts are billed at cost.'
+                        : closedOnly
+                            ? 'Closed tickets will appear here.'
+                            : 'Start with New repair. The device, its serial (or shop '
+                                'tag) and the customer go on one ticket.',
                   ),
                 _ => _Board(
                     tickets: tickets,
@@ -70,10 +87,15 @@ class TicketsPage extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.count, required this.closedOnly});
+  const _Header({
+    required this.count,
+    required this.closedOnly,
+    this.partnerOnly = false,
+  });
 
   final int count;
   final bool closedOnly;
+  final bool partnerOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +125,11 @@ class _Header extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    closedOnly ? 'Closed Tickets' : 'Tickets',
+                    partnerOnly
+                        ? 'Partner Tickets'
+                        : closedOnly
+                            ? 'Closed Tickets'
+                            : 'Tickets',
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -123,7 +149,7 @@ class _Header extends StatelessWidget {
                   icon: const Icon(Icons.add),
                   label: const Text('New repair'),
                 ),
-              if (!closedOnly)
+              if (!closedOnly && !partnerOnly)
                 OutlinedButton.icon(
                   key: const Key('quick-sale-button'),
                   onPressed: () => showQuickSaleDialog(
@@ -133,7 +159,7 @@ class _Header extends StatelessWidget {
                   icon: const Icon(Icons.point_of_sale_outlined),
                   label: const Text('Quick Sale'),
                 ),
-              if (!closedOnly)
+              if (!closedOnly && !partnerOnly)
                 OutlinedButton.icon(
                   key: const Key('quote-button'),
                   onPressed: () => startQuote(context),

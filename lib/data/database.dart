@@ -3015,6 +3015,14 @@ class AppDatabase extends _$AppDatabase {
             ..where((row) => row.id.equals(partId) & row.isActive.equals(true)))
           .getSingleOrNull();
       if (part == null) throw StateError('The inventory part is unavailable.');
+      // Partner jobs bill parts at what the shop paid for them.
+      final ticketRow = await (select(tickets)
+            ..where((row) => row.id.equals(ticketId)))
+          .getSingleOrNull();
+      final atCost = ticketRow != null && ticketRow.partnerName.isNotEmpty;
+      final unitPrice = atCost && !isShopSupplyCategory(part.category)
+          ? part.costCents
+          : _billedUnitCents(part);
       final existing = await (select(ticketItems)
             ..where(
               (item) =>
@@ -3032,7 +3040,7 @@ class AppDatabase extends _$AppDatabase {
             partId: Value(partId),
             description: part.name,
             quantity: Value(quantity),
-            unitPriceCents: Value(_billedUnitCents(part)),
+            unitPriceCents: Value(unitPrice),
             unitCostCents: Value(part.costCents),
           ),
         );
@@ -3043,7 +3051,7 @@ class AppDatabase extends _$AppDatabase {
           TicketItemsCompanion(
             quantity: Value(existing.quantity + quantity),
             description: Value(part.name),
-            unitPriceCents: Value(_billedUnitCents(part)),
+            unitPriceCents: Value(unitPrice),
             unitCostCents: Value(part.costCents),
           ),
         );

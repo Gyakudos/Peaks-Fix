@@ -487,12 +487,12 @@ class _NewRepairPageState extends State<NewRepairPage> {
       if (widget.quoteTicketId case final quoteId?) {
         await repository.adoptQuote(quoteId: quoteId, ticketId: created.id);
       }
-      if (_partner case final partner? when partner.hasDiscount) {
+      if (_partner case final partner? when partner.labourDiscountPercent > 0) {
         await repository.setInvoiceDiscount(
           ticketId: created.id,
           kind: InvoiceDiscountKind.none,
           value: 0,
-          partnerPartsPercent: partner.partsDiscountPercent,
+          partnerPartsPercent: 0,
           partnerLabourPercent: partner.labourDiscountPercent,
         );
       }
