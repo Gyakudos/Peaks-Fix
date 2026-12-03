@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// Shown bottom-right of the main window; matches the GitHub release tag.
-const String appBuildVersion = '001.003.000.2026';
+const String appBuildVersion = '001.004.000.2026';
 
 const _releasesApi =
     'https://api.github.com/repos/Gyakudos/Peaks-Fix/releases/latest';
