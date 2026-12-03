@@ -134,6 +134,11 @@ class _FinancialPageState extends State<FinancialPage> {
                         _period,
                         DateTime.now(),
                       );
+                      final stockBreakdown = stockSpendBreakdown(
+                        receiptSnapshot.data ?? const <StockReceipt>[],
+                        _period,
+                        DateTime.now(),
+                      );
                       final netEstimate = grossProfit - staffPay - stockSpend;
                       final gstTotal = tickets.fold<int>(
                           0, (sum, ticket) => sum + ticket.gstCents);
@@ -266,6 +271,15 @@ class _FinancialPageState extends State<FinancialPage> {
                                               costCents: supplyCost,
                                               billedCents: supplyRevenue,
                                               quantity: supplyQuantity,
+                                            ),
+                                            _StockSpendCard(
+                                              key: const Key(
+                                                'financial-stock-tracker',
+                                              ),
+                                              itemsCents: stockBreakdown.items,
+                                              shippingCents:
+                                                  stockBreakdown.shipping,
+                                              count: stockBreakdown.count,
                                             ),
                                             _DepositTrackerCard(
                                               key: const Key(
@@ -764,6 +778,69 @@ class _SupplyTrackerCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 '$quantity item${quantity == 1 ? '' : 's'} used',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What was spent on received stock this period, split into items and shipping.
+class _StockSpendCard extends StatelessWidget {
+  const _StockSpendCard({
+    super.key,
+    required this.itemsCents,
+    required this.shippingCents,
+    required this.count,
+  });
+
+  final int itemsCents;
+  final int shippingCents;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 290,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.local_shipping_outlined,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Stock',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _TrackerLine(label: 'Stock', value: _money(itemsCents)),
+              _TrackerLine(label: 'Shipping', value: _money(shippingCents)),
+              _TrackerLine(
+                label: 'Total spent',
+                value: _money(itemsCents + shippingCents),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '$count deliver${count == 1 ? 'y' : 'ies'} received',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

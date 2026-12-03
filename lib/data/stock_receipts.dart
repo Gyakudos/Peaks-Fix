@@ -114,6 +114,24 @@ extension StockReceiptQueries on AppDatabase {
   }
 }
 
+/// Items and shipping spent on receipts that came in during [period].
+({int items, int shipping, int count}) stockSpendBreakdown(
+  List<StockReceipt> receipts,
+  FinancialPeriod period,
+  DateTime now,
+) {
+  var items = 0;
+  var shipping = 0;
+  var count = 0;
+  for (final receipt in receipts) {
+    if (!period.contains(receipt.receivedAt, now)) continue;
+    items += receipt.itemsCents;
+    shipping += receipt.shippingCents;
+    count++;
+  }
+  return (items: items, shipping: shipping, count: count);
+}
+
 /// Total spent on receipts that came in during [period].
 int stockSpendCents(
   List<StockReceipt> receipts,
