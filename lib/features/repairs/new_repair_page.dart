@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/database.dart';
 import '../../data/deposit_rules.dart';
 import '../../data/partners.dart';
+import '../partners/partners_page.dart';
 import '../../data/partner_tracking.dart';
 import '../payments/card_payment.dart';
 import '../../data/photo_templates.dart';
@@ -15,7 +16,15 @@ import '../tickets/ticket_detail_page.dart';
 /// Intake reuses customer and device records while keeping a snapshot on the
 /// repair ticket.
 class NewRepairPage extends StatefulWidget {
-  const NewRepairPage({super.key, this.quoteTicketId, this.customerName});
+  const NewRepairPage({
+    super.key,
+    this.quoteTicketId,
+    this.customerName,
+    this.partnerIntake = false,
+  });
+
+  /// Opened from the Partner Tickets tab: starts on the first partner.
+  final bool partnerIntake;
 
   /// A quote being converted; its invoice moves onto the new ticket.
   final int? quoteTicketId;
@@ -112,6 +121,7 @@ class _NewRepairPageState extends State<NewRepairPage> {
           _partner = partner;
         }
       }
+      if (widget.partnerIntake && _partner == null) _partner = partners.first;
     });
   }
 
@@ -389,17 +399,19 @@ class _NewRepairPageState extends State<NewRepairPage> {
   }
 
   String? _validate() {
-    if (_customer.text.trim().isEmpty) {
-      return 'Enter the customer name.';
-    }
-    if (_phone.text.trim().isEmpty) {
-      return 'Enter the customer phone number.';
-    }
-    if (_email.text.trim().isEmpty) {
-      return 'Enter the customer email address.';
-    }
-    if (!_looksLikeEmail(_email.text)) {
-      return 'That email address does not look right.';
+    if (_partner == null) {
+      if (_customer.text.trim().isEmpty) {
+        return 'Enter the customer name.';
+      }
+      if (_phone.text.trim().isEmpty) {
+        return 'Enter the customer phone number.';
+      }
+      if (_email.text.trim().isEmpty) {
+        return 'Enter the customer email address.';
+      }
+      if (!_looksLikeEmail(_email.text)) {
+        return 'That email address does not look right.';
+      }
     }
     if (_modelId == null && !_otherDevice) {
       return 'Choose the device, or pick Other / not listed.';
@@ -468,10 +480,10 @@ class _NewRepairPageState extends State<NewRepairPage> {
       }
       if (!mounted) return;
       final created = await repository.createTicket(
-        customerId: _customerId,
-        customerName: _customer.text,
-        customerPhone: _phone.text,
-        customerEmail: _email.text,
+        customerId: _partner == null ? _customerId : null,
+        customerName: _partner?.name ?? _customer.text,
+        customerPhone: _partner?.phone ?? _phone.text,
+        customerEmail: _partner?.email ?? _email.text,
         deviceModelId: _otherDevice ? null : _modelId,
         deviceName: _otherDevice ? _deviceOther.text : null,
         deviceVariant: _deviceVariant.text,
@@ -603,6 +615,31 @@ class _NewRepairPageState extends State<NewRepairPage> {
                   _Section(
                     title: 'Customer',
                     children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          key: const Key('intake-add-partner'),
+                          onPressed: () async {
+                            await Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => const PartnersPage(),
+                              ),
+                            );
+                            final partners =
+                                await loadPartners(AppDatabase.instance);
+                            if (!mounted) return;
+                            setState(() {
+                              _partners = partners;
+                              if (_partner != null &&
+                                  !partners.any((p) => p.id == _partner!.id)) {
+                                _partner = null;
+                              }
+                            });
+                          },
+                          icon: const Icon(Icons.add_business_outlined),
+                          label: const Text('Add / manage partners'),
+                        ),
+                      ),
                       if (_partners.isNotEmpty) ...[
                         DropdownButtonFormField<Partner?>(
                           key: const Key('intake-partner'),
@@ -660,119 +697,123 @@ class _NewRepairPageState extends State<NewRepairPage> {
                           const SizedBox(height: 12),
                         ],
                       ],
-                      Autocomplete<CustomerRecord>(
-                        textEditingController: _customer,
-                        focusNode: _customerFocus,
-                        displayStringForOption: (customer) => customer.name,
-                        optionsBuilder: (value) {
-                          final query = value.text.trim();
-                          if (query.length < 2) {
-                            return const <CustomerRecord>[];
-                          }
-                          return ShopScope.of(context)
-                              .searchCustomersByName(query);
-                        },
-                        onSelected: _selectCustomer,
-                        optionsViewBuilder: (context, onSelected, options) =>
-                            Align(
-                          alignment: Alignment.topLeft,
-                          child: Material(
-                            elevation: 4,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                maxHeight: 240,
-                                maxWidth: 600,
-                              ),
-                              child: ListView(
-                                padding: EdgeInsets.zero,
-                                shrinkWrap: true,
-                                children: [
-                                  for (final customer in options)
-                                    ListTile(
-                                      key: Key(
-                                        'intake-customer-suggestion-${customer.id}',
+                      if (_partner == null) ...[
+                        Autocomplete<CustomerRecord>(
+                          textEditingController: _customer,
+                          focusNode: _customerFocus,
+                          displayStringForOption: (customer) => customer.name,
+                          optionsBuilder: (value) {
+                            final query = value.text.trim();
+                            if (query.length < 2) {
+                              return const <CustomerRecord>[];
+                            }
+                            return ShopScope.of(context)
+                                .searchCustomersByName(query);
+                          },
+                          onSelected: _selectCustomer,
+                          optionsViewBuilder: (context, onSelected, options) =>
+                              Align(
+                            alignment: Alignment.topLeft,
+                            child: Material(
+                              elevation: 4,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 240,
+                                  maxWidth: 600,
+                                ),
+                                child: ListView(
+                                  padding: EdgeInsets.zero,
+                                  shrinkWrap: true,
+                                  children: [
+                                    for (final customer in options)
+                                      ListTile(
+                                        key: Key(
+                                          'intake-customer-suggestion-${customer.id}',
+                                        ),
+                                        title: Text(customer.name),
+                                        subtitle: Text([
+                                          if (customer.phone?.isNotEmpty ==
+                                              true)
+                                            customer.phone!,
+                                          if (customer.email?.isNotEmpty ==
+                                              true)
+                                            customer.email!,
+                                        ].join(' · ')),
+                                        onTap: () => onSelected(customer),
                                       ),
-                                      title: Text(customer.name),
-                                      subtitle: Text([
-                                        if (customer.phone?.isNotEmpty == true)
-                                          customer.phone!,
-                                        if (customer.email?.isNotEmpty == true)
-                                          customer.email!,
-                                      ].join(' · ')),
-                                      onTap: () => onSelected(customer),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
+                          fieldViewBuilder:
+                              (context, controller, focusNode, onSubmitted) =>
+                                  TextField(
+                            key: const Key('intake-customer'),
+                            controller: controller,
+                            focusNode: focusNode,
+                            autofocus: true,
+                            textCapitalization: TextCapitalization.words,
+                            onChanged: _onCustomerNameChanged,
+                            decoration: const InputDecoration(
+                              labelText: 'Name',
+                              hintText: 'Customer name',
+                              helperText:
+                                  'Start typing to find an existing customer.',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
                         ),
-                        fieldViewBuilder:
-                            (context, controller, focusNode, onSubmitted) =>
-                                TextField(
-                          key: const Key('intake-customer'),
-                          controller: controller,
-                          focusNode: focusNode,
-                          autofocus: true,
-                          textCapitalization: TextCapitalization.words,
-                          onChanged: _onCustomerNameChanged,
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('intake-phone'),
+                          controller: _phone,
+                          keyboardType: TextInputType.phone,
                           decoration: const InputDecoration(
-                            labelText: 'Name',
-                            hintText: 'Customer name',
-                            helperText:
-                                'Start typing to find an existing customer.',
+                            labelText: 'Phone',
+                            hintText: 'Reach the customer about this job',
                             border: OutlineInputBorder(),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: const Key('intake-phone'),
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        decoration: const InputDecoration(
-                          labelText: 'Phone',
-                          hintText: 'Reach the customer about this job',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: const Key('intake-email'),
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        autocorrect: false,
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          hintText: 'Where the client report is sent',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          OutlinedButton.icon(
-                            key: const Key('intake-find-customer'),
-                            onPressed: _saving ? null : _findExistingCustomer,
-                            icon: const Icon(Icons.person_search_outlined),
-                            label: const Text('Find by phone/email'),
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const Key('intake-email'),
+                          controller: _email,
+                          keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            hintText: 'Where the client report is sent',
+                            border: OutlineInputBorder(),
                           ),
-                          if (_customerId != null)
-                            Chip(
-                              avatar: const Icon(Icons.link, size: 16),
-                              label: const Text('Existing customer selected'),
-                              onDeleted: _saving
-                                  ? null
-                                  : () => setState(() {
-                                        _customerId = null;
-                                        _customerDevices = const [];
-                                        _customerDeviceId = null;
-                                      }),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            OutlinedButton.icon(
+                              key: const Key('intake-find-customer'),
+                              onPressed: _saving ? null : _findExistingCustomer,
+                              icon: const Icon(Icons.person_search_outlined),
+                              label: const Text('Find by phone/email'),
                             ),
-                        ],
-                      ),
+                            if (_customerId != null)
+                              Chip(
+                                avatar: const Icon(Icons.link, size: 16),
+                                label: const Text('Existing customer selected'),
+                                onDeleted: _saving
+                                    ? null
+                                    : () => setState(() {
+                                          _customerId = null;
+                                          _customerDevices = const [];
+                                          _customerDeviceId = null;
+                                        }),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 16),

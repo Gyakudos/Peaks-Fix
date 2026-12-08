@@ -237,8 +237,9 @@ List<pw.Widget> _header(
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text('Customer: ${summary.customerName}'),
-              if (summary.partnerName.isNotEmpty)
+              if (summary.partnerName.isEmpty)
+                pw.Text('Customer: ${summary.customerName}')
+              else
                 pw.Text('Partner: ${summary.partnerName}'),
               pw.Text('Opened: ${_date(summary.createdAt)}'),
             ],
@@ -318,7 +319,9 @@ Future<List<pw.Widget>> _report1Body(TicketPrintData data) async {
   return [
     _heading('Reported fault'),
     _paragraph(data.entry.summary.complaint),
-    _heading('Condition at drop-off'),
+    _heading(data.entry.summary.partnerName.isEmpty
+        ? 'Condition at drop-off'
+        : 'Condition at intake'),
     _paragraph(notes.isEmpty ? 'No condition notes.' : notes),
     if (data.entry.report1CompletedAt != null)
       _paragraph('Completed ${_date(data.entry.report1CompletedAt)}'),
@@ -394,7 +397,11 @@ List<pw.Widget> _warrantyBlock(TicketPrintData data) {
 Future<List<pw.Widget>> _report3Body(TicketPrintData data) async {
   final included = data.client.where((block) => block.included).toList()
     ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-  final out = <pw.Widget>[_heading('What we did')];
+  final out = <pw.Widget>[
+    _heading(data.entry.summary.partnerName.isEmpty
+        ? 'What we did'
+        : 'Condition at Sale'),
+  ];
   if (included.isEmpty) out.add(_paragraph('No report entries.'));
   for (final block in included) {
     if (block.kind == TechnicalEntryKind.photo) {

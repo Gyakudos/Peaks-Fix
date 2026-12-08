@@ -11,6 +11,7 @@ import '../../data/print_documents.dart';
 import '../../data/shop_scope.dart';
 import '../../data/tickets_repository.dart';
 import '../capture/phone_capture_dialog.dart';
+import 'partner_resale_panel.dart';
 import 'print_menu.dart';
 import 'ticket_dates_panel.dart';
 import 'technical_report_editor.dart';
@@ -111,12 +112,13 @@ class _TicketBody extends StatelessWidget {
                                     ?.copyWith(fontWeight: FontWeight.w600),
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                summary.customerName,
-                                style: theme.textTheme.bodyLarge?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
+                              if (summary.partnerName.isEmpty)
+                                Text(
+                                  summary.customerName,
+                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
                               if (summary.partnerName.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
@@ -196,6 +198,10 @@ class _TicketBody extends StatelessWidget {
               status: summary.status,
             ),
             const SizedBox(height: 16),
+            if (summary.partnerName.isNotEmpty) ...[
+              PartnerResalePanel(ticketId: summary.id),
+              const SizedBox(height: 16),
+            ],
             _TextCard(
               title: 'Reported fault',
               body: summary.complaint,
@@ -218,6 +224,7 @@ class _TicketBody extends StatelessWidget {
               report1CompletedAt: entry.report1CompletedAt,
               report2CompletedAt: entry.report2CompletedAt,
               report3CompletedAt: entry.report3CompletedAt,
+              isPartner: summary.partnerName.isNotEmpty,
             ),
           ],
         ),
@@ -674,8 +681,10 @@ class _ReportsCard extends StatelessWidget {
     required this.report1CompletedAt,
     required this.report2CompletedAt,
     required this.report3CompletedAt,
+    this.isPartner = false,
   });
 
+  final bool isPartner;
   final int ticketId;
   final String ticketNumber;
   final String customerName;
@@ -874,12 +883,13 @@ class _ReportsCard extends StatelessWidget {
                       initialNotes: intakeNotes,
                     ),
                     const SizedBox(height: 10),
-                    TicketPaymentsPanel(
-                      ticketId: ticketId,
-                      ticketNumber: ticketNumber,
-                      repository: repository,
-                      keyPrefix: 'report1',
-                    ),
+                    if (!isPartner)
+                      TicketPaymentsPanel(
+                        ticketId: ticketId,
+                        ticketNumber: ticketNumber,
+                        repository: repository,
+                        keyPrefix: 'report1',
+                      ),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: PrintEmailButtons(
@@ -950,22 +960,24 @@ class _ReportsCard extends StatelessWidget {
                               reportKind: ReportKind.technical,
                               label: 'Diagnosis / repair by',
                             ),
-                            TicketDatesPanel(
-                              ticketId: ticketId,
-                              title: 'Technical report dates',
-                            ),
+                            if (!isPartner)
+                              TicketDatesPanel(
+                                ticketId: ticketId,
+                                title: 'Technical report dates',
+                              ),
                             TechnicalReportEditor(
                               ticketId: ticketId,
                               ticketNumber: ticketNumber,
                               device: device,
                               repository: repository,
                             ),
-                            TicketPaymentsPanel(
-                              ticketId: ticketId,
-                              ticketNumber: ticketNumber,
-                              repository: repository,
-                              keyPrefix: 'report2',
-                            ),
+                            if (!isPartner)
+                              TicketPaymentsPanel(
+                                ticketId: ticketId,
+                                ticketNumber: ticketNumber,
+                                repository: repository,
+                                keyPrefix: 'report2',
+                              ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(40, 0, 8, 12),
                               child: Column(
@@ -1029,10 +1041,11 @@ class _ReportsCard extends StatelessWidget {
                         reportKind: ReportKind.client,
                         label: 'Completed by',
                       ),
-                      TicketDatesPanel(
-                        ticketId: ticketId,
-                        title: 'Client report dates',
-                      ),
+                      if (!isPartner)
+                        TicketDatesPanel(
+                          ticketId: ticketId,
+                          title: 'Client report dates',
+                        ),
                       ClientReportDraftEditor(
                         ticketId: ticketId,
                         ticketNumber: ticketNumber,
@@ -1040,12 +1053,13 @@ class _ReportsCard extends StatelessWidget {
                         device: device,
                         repository: repository,
                       ),
-                      TicketPaymentsPanel(
-                        ticketId: ticketId,
-                        ticketNumber: ticketNumber,
-                        repository: repository,
-                        keyPrefix: 'report3',
-                      ),
+                      if (!isPartner)
+                        TicketPaymentsPanel(
+                          ticketId: ticketId,
+                          ticketNumber: ticketNumber,
+                          repository: repository,
+                          keyPrefix: 'report3',
+                        ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(40, 8, 8, 12),
                         child: Column(

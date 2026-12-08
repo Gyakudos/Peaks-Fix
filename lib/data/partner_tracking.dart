@@ -49,6 +49,110 @@ Future<void> savePartnerTags(AppDatabase database, List<PartnerTag> tags) =>
       jsonEncode([for (final tag in tags) tag.toJson()]),
     );
 
+/// Planned resale of a partner unit: expected price and what's included.
+class PartnerResale {
+  const PartnerResale({this.priceCents = 0, this.note = ''});
+
+  final int priceCents;
+  final String note;
+}
+
+const _resaleKey = 'partner_resale';
+
+Future<PartnerResale> loadPartnerResale(
+  AppDatabase database,
+  int ticketId,
+) async {
+  try {
+    final decoded = jsonDecode(await database.readSetting(_resaleKey, '{}'));
+    final item = (decoded as Map)['$ticketId'] as Map?;
+    if (item == null) return const PartnerResale();
+    return PartnerResale(
+      priceCents: (item['priceCents'] as num?)?.toInt() ?? 0,
+      note: item['note'] as String? ?? '',
+    );
+  } catch (_) {
+    return const PartnerResale();
+  }
+}
+
+Future<void> savePartnerResale(
+  AppDatabase database,
+  int ticketId,
+  PartnerResale resale,
+) async {
+  Map<String, Object?> all;
+  try {
+    all = (jsonDecode(await database.readSetting(_resaleKey, '{}')) as Map)
+        .cast<String, Object?>();
+  } catch (_) {
+    all = {};
+  }
+  all['$ticketId'] = {'priceCents': resale.priceCents, 'note': resale.note};
+  await database.writeSetting(_resaleKey, jsonEncode(all));
+}
+
+/// Merch taken straight out of stock for a partner unit; never billed.
+class PartnerMerchLine {
+  const PartnerMerchLine({
+    required this.itemId,
+    required this.name,
+    required this.quantity,
+    this.costCents = 0,
+  });
+
+  final int itemId;
+  final String name;
+  final int quantity;
+  final int costCents;
+
+  Map<String, Object?> toJson() => {
+        'itemId': itemId,
+        'name': name,
+        'quantity': quantity,
+        'costCents': costCents,
+      };
+}
+
+const _merchKey = 'partner_merch';
+
+Future<Map<String, Object?>> _readMerchAll(AppDatabase database) async {
+  try {
+    return (jsonDecode(await database.readSetting(_merchKey, '{}')) as Map)
+        .cast<String, Object?>();
+  } catch (_) {
+    return {};
+  }
+}
+
+Future<List<PartnerMerchLine>> loadPartnerMerch(
+  AppDatabase database,
+  int ticketId,
+) async {
+  final all = await _readMerchAll(database);
+  final list = all['$ticketId'];
+  if (list is! List) return const [];
+  return [
+    for (final raw in list.whereType<Map>())
+      PartnerMerchLine(
+        itemId: (raw['itemId'] as num?)?.toInt() ?? 0,
+        name: '${raw['name'] ?? ''}',
+        quantity: (raw['quantity'] as num?)?.toInt() ?? 1,
+        costCents: (raw['costCents'] as num?)?.toInt() ?? 0,
+      ),
+  ];
+}
+
+Future<void> savePartnerMerch(
+  AppDatabase database,
+  int ticketId,
+  List<PartnerMerchLine> lines,
+) async {
+  final all = await _readMerchAll(database);
+  all['$ticketId'] = [for (final l in lines) l.toJson()];
+  await database.writeSetting(_merchKey, jsonEncode(all));
+}
+
 /// Tracking numbers by ticket id.
 Future<Map<int, String>> loadTrackingNumbers(AppDatabase database) async {
   try {

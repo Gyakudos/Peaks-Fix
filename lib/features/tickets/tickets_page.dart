@@ -145,7 +145,7 @@ class _Header extends StatelessWidget {
               ),
               if (!closedOnly)
                 FilledButton.icon(
-                  onPressed: () => openNewRepair(context),
+                  onPressed: () => openNewRepair(context, partner: partnerOnly),
                   icon: const Icon(Icons.add),
                   label: const Text('New repair'),
                 ),
@@ -515,8 +515,10 @@ class _Message extends StatelessWidget {
 
 /// Opens the intake form. Kept here so the header, the empty state and any
 /// future shortcut all use one call site.
-Future<void> openNewRepair(BuildContext context) {
+Future<void> openNewRepair(BuildContext context, {bool partner = false}) {
   return Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => const NewRepairPage()),
+    MaterialPageRoute<void>(
+      builder: (_) => NewRepairPage(partnerIntake: partner),
+    ),
   );
 }
