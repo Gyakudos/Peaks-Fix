@@ -12,6 +12,7 @@ import '../../data/shop_scope.dart';
 import '../../data/tickets_repository.dart';
 import '../capture/phone_capture_dialog.dart';
 import 'partner_resale_panel.dart';
+import 'partner_tracking_badge.dart';
 import 'print_menu.dart';
 import 'ticket_dates_panel.dart';
 import 'technical_report_editor.dart';
@@ -122,15 +123,26 @@ class _TicketBody extends StatelessWidget {
                               if (summary.partnerName.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
-                                  child: Chip(
-                                    key: const Key('ticket-partner'),
-                                    avatar: const Icon(
-                                      Icons.business_center,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      'Partner: ${summary.partnerName}',
-                                    ),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      PartnerTrackingBadge(
+                                        ticketId: summary.id,
+                                      ),
+                                      Chip(
+                                        key: const Key('ticket-partner'),
+                                        avatar: const Icon(
+                                          Icons.business_center,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Partner: ${summary.partnerName}',
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                             ],

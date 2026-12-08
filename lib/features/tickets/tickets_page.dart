@@ -5,6 +5,7 @@ import '../../data/shop_scope.dart';
 import '../../data/tickets_repository.dart';
 import '../repairs/new_repair_page.dart';
 import 'due_date_chip.dart';
+import 'partner_tracking_badge.dart';
 import 'quick_sale_dialog.dart';
 import 'quote_page.dart';
 import 'ticket_detail_page.dart';
@@ -388,6 +389,8 @@ class _TicketCard extends StatelessWidget {
                             letterSpacing: 0.4,
                           ),
                         ),
+                        if (ticket.partnerName.isNotEmpty)
+                          PartnerTrackingBadge(ticketId: ticket.id),
                         TicketStatusChip(status: ticket.status),
                         if (ticket.status.isActive)
                           DueDateChip(due: ticket.dueDate),

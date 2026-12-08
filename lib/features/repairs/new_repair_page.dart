@@ -431,6 +431,12 @@ class _NewRepairPageState extends State<NewRepairPage> {
     if (_complaint.text.trim().isEmpty) {
       return 'Describe the reported fault.';
     }
+    if (_partner != null && _trackingTags.isEmpty) {
+      return 'Add a tracking tag first (Partners tab, Tracking tags).';
+    }
+    if (_partner != null && _trackingTag == null) {
+      return 'Choose a tracking tag for this partner job.';
+    }
     if (_partner != null) return null;
     final deposit = _depositCents();
     if (deposit == null || deposit < _minimumDepositCents) {
@@ -670,30 +676,35 @@ class _NewRepairPageState extends State<NewRepairPage> {
                               setState(() => _partner = value),
                         ),
                         const SizedBox(height: 12),
-                        if (_partner != null && _trackingTags.isNotEmpty) ...[
-                          DropdownButtonFormField<PartnerTag?>(
-                            key: const Key('intake-tracking-tag'),
-                            initialValue: _trackingTag,
-                            decoration: const InputDecoration(
-                              labelText: 'Tracking tag (console)',
-                              helperText: 'Gives the job a PF<tag>-000001 '
-                                  'tracking number.',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              const DropdownMenuItem<PartnerTag?>(
-                                value: null,
-                                child: Text('No tracking number'),
+                        if (_partner != null) ...[
+                          if (_trackingTags.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                'No tracking tags yet. Add one in the '
+                                'Partners tab (Tracking tags) first.',
                               ),
-                              for (final tag in _trackingTags)
-                                DropdownMenuItem<PartnerTag?>(
-                                  value: tag,
-                                  child: Text('${tag.code} · ${tag.label}'),
-                                ),
-                            ],
-                            onChanged: (value) =>
-                                setState(() => _trackingTag = value),
-                          ),
+                            )
+                          else
+                            DropdownButtonFormField<PartnerTag?>(
+                              key: const Key('intake-tracking-tag'),
+                              initialValue: _trackingTag,
+                              decoration: const InputDecoration(
+                                labelText: 'Tracking tag (console)',
+                                helperText: 'Gives the job a PF<tag>-000001 '
+                                    'tracking number.',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: [
+                                for (final tag in _trackingTags)
+                                  DropdownMenuItem<PartnerTag?>(
+                                    value: tag,
+                                    child: Text('${tag.code} · ${tag.label}'),
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  setState(() => _trackingTag = value),
+                            ),
                           const SizedBox(height: 12),
                         ],
                       ],
