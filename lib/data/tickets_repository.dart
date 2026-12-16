@@ -36,6 +36,7 @@ class TicketBoardEntry {
     this.deviceVariant,
     this.deviceSide,
     this.partnerName = '',
+    this.report3CompletedAt,
     this.customerPhone = '',
     this.customerEmail = '',
   });
@@ -75,6 +76,10 @@ class TicketBoardEntry {
   /// The partner this ticket came through; empty for walk-ins.
   final String partnerName;
 
+  /// When the client report (Report 3) was completed. GPRC units are ready
+  /// for retail as soon as this is set, before the ticket is closed.
+  final DateTime? report3CompletedAt;
+
   /// Serial when recorded — factory or shop-applied — otherwise a note saying
   /// no serial was captured.
   String get identity =>
@@ -106,6 +111,8 @@ class TicketDetailEntry {
     this.dueAt,
     this.completedAt,
     this.pickedUpAt,
+    this.warrantyCovered = false,
+    this.originalTicketNumber,
   });
 
   final TicketBoardEntry summary;
@@ -129,6 +136,12 @@ class TicketDetailEntry {
   final DateTime? completedAt;
   final DateTime? pickedUpAt;
 
+  /// Warranty work: the customer is not charged for this service.
+  final bool warrantyCovered;
+
+  /// Original ticket number/reference when this is a warranty re-repair.
+  final String? originalTicketNumber;
+
   TicketDetailEntry copyWith({
     TicketBoardEntry? summary,
     String? diagnosis,
@@ -141,6 +154,8 @@ class TicketDetailEntry {
     DateTime? dueAt,
     DateTime? completedAt,
     DateTime? pickedUpAt,
+    bool? warrantyCovered,
+    String? originalTicketNumber,
     bool clearReport1 = false,
     bool clearReport2 = false,
     bool clearReport3 = false,
@@ -160,6 +175,8 @@ class TicketDetailEntry {
       dueAt: dueAt ?? this.dueAt,
       completedAt: completedAt ?? this.completedAt,
       pickedUpAt: pickedUpAt ?? this.pickedUpAt,
+      warrantyCovered: warrantyCovered ?? this.warrantyCovered,
+      originalTicketNumber: originalTicketNumber ?? this.originalTicketNumber,
     );
   }
 
@@ -462,6 +479,7 @@ class InvoiceDraft {
     this.taxes = const TaxConfig(),
     this.partnerPartsPercent = 0,
     this.partnerLabourPercent = 0,
+    this.warrantyCovered = false,
   });
 
   final InvoiceDiscountKind discountKind;
@@ -470,6 +488,8 @@ class InvoiceDraft {
   final TaxConfig taxes;
   final int partnerPartsPercent;
   final int partnerLabourPercent;
+  /// When true, warranty covers the service and the customer owes nothing.
+  final bool warrantyCovered;
 
   int get subtotalCents =>
       lines.fold(0, (total, line) => total + line.lineTotalCents);
@@ -500,13 +520,13 @@ class InvoiceDraft {
       );
 
   /// Amount sales tax is calculated on: the bill after discounts.
-  int get taxableCents => subtotalCents - discountCents;
+  int get taxableCents => warrantyCovered ? 0 : (subtotalCents - discountCents);
 
-  List<TaxLine> get taxLines => taxes.linesFor(taxableCents);
+  List<TaxLine> get taxLines => warrantyCovered ? const [] : taxes.linesFor(taxableCents);
 
-  int get taxCents => taxes.taxCentsFor(taxableCents);
+  int get taxCents => warrantyCovered ? 0 : taxes.taxCentsFor(taxableCents);
 
-  int get totalCents => taxableCents + taxCents;
+  int get totalCents => warrantyCovered ? 0 : (taxableCents + taxCents);
 }
 
 /// One numbered shot on a ticket's Report 1 checklist.
@@ -760,6 +780,10 @@ abstract class TicketsRepository {
   Stream<InvoiceDraft?> watchInvoice(int ticketId);
 
   Stream<List<PaymentEntry>> watchTicketPayments(int ticketId);
+
+  Future<void> setTicketWarrantyCovered(int ticketId, bool covered);
+
+  Future<void> setTicketOriginalTicketNumber(int ticketId, String? value);
 
   Future<void> addCheckoutMerchLine({
     required int ticketId,
@@ -1320,6 +1344,7 @@ class DriftTicketsRepository implements TicketsRepository {
           discountValue: ticket.invoiceDiscountValue,
           partnerPartsPercent: ticket.partnerPartsPercent,
           partnerLabourPercent: ticket.partnerLabourPercent,
+          warrantyCovered: ticket.warrantyCovered,
           taxes: currentTaxes,
           lines: [
             for (final row in currentRows)
@@ -1443,6 +1468,14 @@ class DriftTicketsRepository implements TicketsRepository {
   @override
   Future<void> setSupplyLineCharged(int ticketItemId, bool charged) =>
       _db.setSupplyLineCharged(ticketItemId, charged);
+
+  @override
+  Future<void> setTicketWarrantyCovered(int ticketId, bool covered) =>
+      _db.setTicketWarrantyCovered(ticketId, covered);
+
+  @override
+  Future<void> setTicketOriginalTicketNumber(int ticketId, String? value) =>
+      _db.setTicketOriginalTicketNumber(ticketId, value);
 
   @override
   Future<NewTicket> createQuote({String? customerName}) =>
@@ -1804,6 +1837,8 @@ class DriftTicketsRepository implements TicketsRepository {
         dueAt: row.readTable(_db.tickets).dueAt,
         completedAt: row.readTable(_db.tickets).completedAt,
         pickedUpAt: row.readTable(_db.tickets).pickedUpAt,
+        warrantyCovered: row.readTable(_db.tickets).warrantyCovered,
+        originalTicketNumber: row.readTable(_db.tickets).originalTicketNumber,
       );
     });
   }
@@ -2167,6 +2202,7 @@ class DriftTicketsRepository implements TicketsRepository {
       deviceVariant: ticket.deviceVariant,
       deviceSide: ticket.deviceSide,
       partnerName: ticket.partnerName,
+      report3CompletedAt: ticket.report3CompletedAt,
       customerPhone: customer.phone ?? '',
       customerEmail: customer.email ?? '',
     );

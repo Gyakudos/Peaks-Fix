@@ -383,38 +383,38 @@ class _TagsDialog extends StatefulWidget {
 }
 
 class _TagsDialogState extends State<_TagsDialog> {
-  final _code = TextEditingController();
-  final _label = TextEditingController();
   List<PartnerTag> _tags = const [];
+  bool _loading = true;
+
+  static String _money(int cents) =>
+      '${cents < 0 ? '-' : ''}\$${(cents.abs() / 100).toStringAsFixed(2)}';
 
   @override
   void initState() {
     super.initState();
     loadPartnerTags(widget.database).then((tags) {
-      if (mounted) setState(() => _tags = tags);
+      if (mounted) {
+        setState(() {
+          _tags = tags;
+          _loading = false;
+        });
+      }
     });
   }
 
-  @override
-  void dispose() {
-    _code.dispose();
-    _label.dispose();
-    super.dispose();
-  }
-
-  Future<void> _add() async {
-    final code = cleanTagCode(_code.text);
-    final label = _label.text.trim();
-    if (code.isEmpty || label.isEmpty) return;
+  Future<void> _edit([PartnerTag? existing]) async {
+    final tag = await showDialog<PartnerTag>(
+      context: context,
+      builder: (_) => _TagEditorDialog(existing: existing),
+    );
+    if (tag == null) return;
     final next = [
-      for (final tag in _tags)
-        if (tag.code != code) tag,
-      PartnerTag(code: code, label: label),
-    ];
+      for (final t in _tags)
+        if (t.code != tag.code) t,
+      tag,
+    ]..sort((a, b) => a.code.compareTo(b.code));
     await savePartnerTags(widget.database, next);
-    _code.clear();
-    _label.clear();
-    setState(() => _tags = next..sort((a, b) => a.code.compareTo(b.code)));
+    if (mounted) setState(() => _tags = next);
   }
 
   Future<void> _remove(PartnerTag tag) async {
@@ -423,71 +423,87 @@ class _TagsDialogState extends State<_TagsDialog> {
         if (t.code != tag.code) t,
     ];
     await savePartnerTags(widget.database, next);
-    setState(() => _tags = next);
+    if (mounted) setState(() => _tags = next);
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return AlertDialog(
       title: const Text('Tracking tags'),
       content: SizedBox(
-        width: 420,
+        width: 480,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
               'A tag names a console line. Tag OGX (Original Xbox) numbers '
-              'jobs PFOGX-000001, PFOGX-000002 and so on.',
+              'jobs PFOGX-000001, PFOGX-000002 and so on. Add a recommended '
+              'price and what a full kit includes for resale.',
             ),
             const SizedBox(height: 8),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final tag in _tags)
-                    ListTile(
-                      dense: true,
-                      title: Text('PF${tag.code}-000000'),
-                      subtitle: Text(tag.label),
-                      trailing: IconButton(
-                        tooltip: 'Remove tag',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _remove(tag),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final tag in _tags)
+                      ListTile(
+                        key: Key('tag-row-${tag.code}'),
+                        dense: true,
+                        onTap: () => _edit(tag),
+                        title: Text('PF${tag.code}-000000'),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(tag.label),
+                            if (tag.recommendedPriceCents > 0 ||
+                                tag.kitItems.isNotEmpty)
+                              Text(
+                                [
+                                  if (tag.recommendedPriceCents > 0)
+                                    'Recommended '
+                                        '${_money(tag.recommendedPriceCents)}',
+                                  if (tag.kitItems.isNotEmpty)
+                                    'Full kit: ${tag.kitItems.join(', ')}',
+                                ].join(' · '),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                          ],
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit tag',
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: () => _edit(tag),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove tag',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => _remove(tag),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Row(
-              children: [
-                SizedBox(
-                  width: 90,
-                  child: TextField(
-                    key: const Key('tag-code'),
-                    controller: _code,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(labelText: 'Tag'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: const Key('tag-label'),
-                    controller: _label,
-                    decoration: const InputDecoration(
-                      labelText: 'Console (e.g. Original Xbox)',
-                    ),
-                    onSubmitted: (_) => _add(),
-                  ),
-                ),
-                IconButton(
-                  key: const Key('tag-add'),
-                  tooltip: 'Add tag',
-                  icon: const Icon(Icons.add),
-                  onPressed: _add,
-                ),
-              ],
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              key: const Key('tag-add'),
+              onPressed: () => _edit(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add tag'),
             ),
           ],
         ),
@@ -496,6 +512,203 @@ class _TagsDialogState extends State<_TagsDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Creates or edits one tracking tag, including its resale defaults.
+class _TagEditorDialog extends StatefulWidget {
+  const _TagEditorDialog({this.existing});
+
+  final PartnerTag? existing;
+
+  @override
+  State<_TagEditorDialog> createState() => _TagEditorDialogState();
+}
+
+class _TagEditorDialogState extends State<_TagEditorDialog> {
+  late final _code = TextEditingController(text: widget.existing?.code ?? '');
+  late final _label = TextEditingController(text: widget.existing?.label ?? '');
+  late final _price = TextEditingController(
+    text: (widget.existing?.recommendedPriceCents ?? 0) == 0
+        ? ''
+        : ((widget.existing!.recommendedPriceCents) / 100).toStringAsFixed(2),
+  );
+  final _kit = TextEditingController();
+  late final List<String> _kitItems = [...?widget.existing?.kitItems];
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _label.dispose();
+    _price.dispose();
+    _kit.dispose();
+    super.dispose();
+  }
+
+  void _addKitItem() {
+    final parts = _kit.text
+        .split(',')
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return;
+    setState(() {
+      for (final item in parts) {
+        if (_kitItems.any((k) => k.toLowerCase() == item.toLowerCase())) {
+          continue;
+        }
+        _kitItems.add(item);
+      }
+      _kit.clear();
+    });
+  }
+
+  void _save() {
+    final code = cleanTagCode(_code.text);
+    final label = _label.text.trim();
+    if (code.isEmpty || label.isEmpty) {
+      setState(() => _error = 'Enter a tag code and a console name.');
+      return;
+    }
+    final amount = double.tryParse(
+      _price.text.trim().replaceAll(',', '').replaceAll('\$', ''),
+    );
+    Navigator.pop(
+      context,
+      PartnerTag(
+        code: code,
+        label: label,
+        recommendedPriceCents: ((amount ?? 0) * 100).round(),
+        kitItems: List.unmodifiable(_kitItems),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: Text(
+        widget.existing == null ? 'New tracking tag' : 'Edit tracking tag',
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      key: const Key('tag-code'),
+                      controller: _code,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(labelText: 'Tag'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('tag-label'),
+                      controller: _label,
+                      decoration: const InputDecoration(
+                        labelText: 'Console (e.g. Nintendo DS Lite)',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('tag-price'),
+                controller: _price,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Recommended price',
+                  prefixText: '\$ ',
+                  helperText: 'Used to fill the sale price for a full kit.',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Full kit',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'List everything a complete unit must include. A unit only '
+                'qualifies as a full kit when all of these are present. Add '
+                'one at a time, or separate several with commas.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_kitItems.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < _kitItems.length; i++)
+                      InputChip(
+                        key: Key('tag-kit-item-$i'),
+                        label: Text(_kitItems[i]),
+                        onDeleted: () => setState(() => _kitItems.removeAt(i)),
+                      ),
+                  ],
+                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('tag-kit'),
+                      controller: _kit,
+                      decoration: const InputDecoration(
+                        labelText: 'Kit item (e.g. Charger)',
+                        isDense: true,
+                      ),
+                      onSubmitted: (_) => _addKitItem(),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('tag-kit-add'),
+                    tooltip: 'Add kit item',
+                    icon: const Icon(Icons.add),
+                    onPressed: _addKitItem,
+                  ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('tag-save'),
+          onPressed: _save,
+          child: const Text('Save tag'),
         ),
       ],
     );

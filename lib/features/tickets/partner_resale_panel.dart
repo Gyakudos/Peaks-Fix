@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/database.dart';
@@ -18,10 +21,10 @@ class PartnerResalePanel extends StatefulWidget {
 }
 
 class _PartnerResalePanelState extends State<PartnerResalePanel> {
-  final _price = TextEditingController();
-  final _note = TextEditingController();
-  int _priceCents = 0;
-  bool _loaded = false;
+  StreamSubscription<PartnerResale>? _resaleSubscription;
+  PartnerResale _resale = const PartnerResale();
+  PartnerTag? _tag;
+  bool _resaleLoaded = false;
   List<PartnerMerchLine> _merch = const [];
 
   Future<void> _addMerch() async {
@@ -96,39 +99,45 @@ class _PartnerResalePanelState extends State<PartnerResalePanel> {
     loadPartnerMerch(AppDatabase.instance, widget.ticketId).then((m) {
       if (mounted) setState(() => _merch = m);
     });
-    loadPartnerResale(AppDatabase.instance, widget.ticketId).then((resale) {
-      if (!mounted) return;
-      setState(() {
-        _priceCents = resale.priceCents;
-        _price.text = resale.priceCents == 0 ? '' : _plain(resale.priceCents);
-        _note.text = resale.note;
-        _loaded = true;
-      });
-    });
+    _loadTag();
+    _resaleSubscription =
+        watchPartnerResale(AppDatabase.instance, widget.ticketId).listen(
+      (resale) {
+        if (!mounted) return;
+        setState(() {
+          _resale = resale;
+          _resaleLoaded = true;
+        });
+      },
+    );
+  }
+
+  Future<void> _loadTag() async {
+    try {
+      final tags = await loadPartnerTags(AppDatabase.instance);
+      final numbers = await loadTrackingNumbers(AppDatabase.instance);
+      final tag = partnerTagForTracking(tags, numbers[widget.ticketId]);
+      if (mounted) setState(() => _tag = tag);
+    } catch (_) {
+      // No tag information is fine; the panel still shows the saved price.
+    }
   }
 
   @override
   void dispose() {
-    _price.dispose();
-    _note.dispose();
+    _resaleSubscription?.cancel();
     super.dispose();
   }
 
-  static String _plain(int cents) => (cents / 100).toStringAsFixed(2);
   static String _money(int cents) =>
       '${cents < 0 ? '-' : ''}\$${(cents.abs() / 100).toStringAsFixed(2)}';
 
-  Future<void> _save() async {
-    final amount = double.tryParse(
-      _price.text.trim().replaceAll(',', '').replaceAll('\$', ''),
-    );
-    setState(() => _priceCents = ((amount ?? 0) * 100).round());
-    await savePartnerResale(
-      AppDatabase.instance,
-      widget.ticketId,
-      PartnerResale(priceCents: _priceCents, note: _note.text.trim()),
-    );
-  }
+  int get _priceCents => _resale.priceCents > 0
+      ? _resale.priceCents
+      : _tag?.recommendedPriceCents ?? 0;
+
+  bool get _showsRecommended =>
+      _resale.priceCents == 0 && (_tag?.recommendedPriceCents ?? 0) > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -233,29 +242,39 @@ class _PartnerResalePanelState extends State<PartnerResalePanel> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (_loaded) ...[
-                  TextField(
-                    key: const Key('partner-resale-price'),
-                    controller: _price,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Estimated resale price',
-                      prefixText: '\$ ',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => _save(),
+                if (_resaleLoaded) ...[
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Resale price')),
+                      Text(
+                        _showsRecommended
+                            ? '${_money(_priceCents)} (recommended)'
+                            : _priceCents == 0
+                                ? 'Not set'
+                                : _money(_priceCents),
+                        key: const Key('partner-resale-summary'),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('partner-resale-note'),
-                    controller: _note,
-                    decoration: const InputDecoration(
-                      labelText: 'Included with sale',
-                      hintText: 'e.g. charger, case',
-                      border: OutlineInputBorder(),
+                  if (_resale.note.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('Includes: ${_resale.note}'),
+                  ],
+                  if (_tag != null && _tag!.kitItems.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Full kit: ${_tag!.kitItems.join(', ')} · '
+                      '${isFullKit(_tag, _resale.kitItemsFor(_tag)) ? 'complete' : '${_resale.kitItemsFor(_tag).length}/${_tag!.kitItems.length} included'}',
+                      key: const Key('partner-resale-kit'),
                     ),
-                    onChanged: (_) => _save(),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Set the resale price and kit in Report 3.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -278,6 +297,323 @@ class _PartnerResalePanelState extends State<PartnerResalePanel> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the price of a partner unit is set: in Report 3, just before the
+/// client report is completed. The partner panel above shows the result.
+class PartnerResalePricePanel extends StatefulWidget {
+  const PartnerResalePricePanel({super.key, required this.ticketId});
+
+  final int ticketId;
+
+  @override
+  State<PartnerResalePricePanel> createState() =>
+      _PartnerResalePricePanelState();
+}
+
+class _PartnerResalePricePanelState extends State<PartnerResalePricePanel> {
+  final _price = TextEditingController();
+  final _note = TextEditingController();
+  Timer? _debounce;
+  bool _loaded = false;
+  int _savedPrice = 0;
+  String _savedNote = '';
+  List<String>? _savedKit;
+  PartnerTag? _tag;
+  List<String> _kit = [];
+  String? _error;
+
+  static String _plain(int cents) => (cents / 100).toStringAsFixed(2);
+  static String _money(int cents) =>
+      '${cents < 0 ? '-' : ''}\$${(cents.abs() / 100).toStringAsFixed(2)}';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    PartnerTag? tag;
+    var resale = const PartnerResale();
+    try {
+      final database = AppDatabase.instance;
+      final tags = await loadPartnerTags(database);
+      final numbers = await loadTrackingNumbers(database);
+      tag = partnerTagForTracking(tags, numbers[widget.ticketId]);
+      resale = await loadPartnerResale(database, widget.ticketId);
+    } catch (_) {
+      // The panel still works for a manual price without tag metadata.
+    }
+    if (!mounted) return;
+    final kit = resale.kitItemsFor(tag);
+    final recommended = tag?.recommendedPriceCents ?? 0;
+    setState(() {
+      _tag = tag;
+      _kit = [...kit];
+      _savedPrice = resale.priceCents;
+      _savedNote = resale.note;
+      _savedKit = resale.kitItems == null ? null : [...resale.kitItems!];
+      _price.text = resale.priceCents > 0
+          ? _plain(resale.priceCents)
+          : recommended > 0 && isFullKit(tag, kit)
+              ? _plain(recommended)
+              : '';
+      _note.text = resale.note;
+      _loaded = true;
+    });
+  }
+
+  bool get _tracksKit {
+    final tag = _tag;
+    return tag != null && tag.kitItems.isNotEmpty;
+  }
+
+  List<String> get _effectiveSavedKit =>
+      _savedKit ?? (_tracksKit ? _tag!.kitItems : const <String>[]);
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _savePending();
+    _price.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  /// Persists a typed-but-not-yet-debounced change when the report closes.
+  void _savePending() {
+    if (!_loaded) return;
+    final amount = double.tryParse(
+      _price.text.trim().replaceAll(',', '').replaceAll('\$', ''),
+    );
+    final priceCents = ((amount ?? 0) * 100).round();
+    final note = _note.text.trim();
+    final kitChanged = _tracksKit && !listEquals(_kit, _effectiveSavedKit);
+    if (priceCents == _savedPrice && note == _savedNote && !kitChanged) return;
+    unawaited(
+      savePartnerResale(
+        AppDatabase.instance,
+        widget.ticketId,
+        PartnerResale(
+          priceCents: priceCents,
+          note: note,
+          kitItems: _tracksKit ? List.of(_kit) : null,
+        ),
+      ),
+    );
+  }
+
+  void _queueSave() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _save);
+  }
+
+  Future<void> _save() async {
+    _debounce?.cancel();
+    if (!_loaded) return;
+    final amount = double.tryParse(
+      _price.text.trim().replaceAll(',', '').replaceAll('\$', ''),
+    );
+    final priceCents = ((amount ?? 0) * 100).round();
+    final note = _note.text.trim();
+    final kitChanged = _tracksKit && !listEquals(_kit, _effectiveSavedKit);
+    if (priceCents == _savedPrice && note == _savedNote && !kitChanged) return;
+    setState(() => _error = null);
+    try {
+      await savePartnerResale(
+        AppDatabase.instance,
+        widget.ticketId,
+        PartnerResale(
+          priceCents: priceCents,
+          note: note,
+          kitItems: _tracksKit ? List.of(_kit) : null,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _savedPrice = priceCents;
+        _savedNote = note;
+        _savedKit = _tracksKit ? List.of(_kit) : null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Not saved: $error');
+    }
+  }
+
+  void _toggleKit(String item, bool included) {
+    setState(() {
+      if (included) {
+        if (!_kit.any((k) => k.toLowerCase() == item.toLowerCase())) {
+          _kit.add(item);
+        }
+      } else {
+        _kit.removeWhere((k) => k.toLowerCase() == item.toLowerCase());
+      }
+    });
+    final recommended = _tag?.recommendedPriceCents ?? 0;
+    if (included &&
+        recommended > 0 &&
+        _price.text.trim().isEmpty &&
+        isFullKit(_tag, _kit)) {
+      _price.text = _plain(recommended);
+    }
+    _queueSave();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tag = _tag;
+    final recommended = tag?.recommendedPriceCents ?? 0;
+    final fullKit = isFullKit(tag, _kit);
+    return Card(
+      key: const Key('partner-resale-price-panel'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.sell_outlined),
+                const SizedBox(width: 8),
+                Text(
+                  'Partner resale price',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (tag != null) ...[
+                  const SizedBox(width: 8),
+                  Chip(
+                    key: const Key('partner-resale-tag'),
+                    label: Text(tag.code),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Set the price this unit will sell for. It appears in '
+              'Invoicing → Retail once the ticket is closed.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (_loaded) ...[
+              if (tag != null && recommended > 0) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Recommended ${_money(recommended)}'
+                        '${fullKit ? ' for a full ${tag.code} kit' : ''}',
+                        key: const Key('partner-resale-recommended'),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (_price.text.trim() != _plain(recommended))
+                      TextButton(
+                        key: const Key('partner-use-recommended'),
+                        onPressed: () {
+                          _price.text = _plain(recommended);
+                          _queueSave();
+                        },
+                        child: const Text('Use recommended'),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('partner-resale-price'),
+                controller: _price,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'What price?',
+                  prefixText: '\$ ',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => _queueSave(),
+                onSubmitted: (_) => _save(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('partner-resale-note'),
+                controller: _note,
+                decoration: const InputDecoration(
+                  labelText: 'Included with sale',
+                  hintText: 'e.g. charger, case',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => _queueSave(),
+                onSubmitted: (_) => _save(),
+              ),
+              if (tag != null && tag.kitItems.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Full kit',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Chip(
+                      key: const Key('partner-full-kit-status'),
+                      label: Text(
+                        fullKit
+                            ? 'Full kit'
+                            : '${_kit.length}/${tag.kitItems.length} included',
+                      ),
+                      backgroundColor:
+                          fullKit ? Colors.green.withValues(alpha: 0.15) : null,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+                Text(
+                  'A full ${tag.code} kit is ${tag.label} with '
+                  '${tag.kitItems.join(', ')}.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                for (final item in tag.kitItems)
+                  CheckboxListTile(
+                    key: Key('partner-kit-$item'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(item),
+                    value:
+                        _kit.any((k) => k.toLowerCase() == item.toLowerCase()),
+                    onChanged: (value) => _toggleKit(item, value ?? false),
+                  ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ],
+            ],
+          ],
         ),
       ),
     );

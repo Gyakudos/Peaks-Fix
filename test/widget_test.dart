@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:vola_fix/app.dart';
 import 'package:vola_fix/data/database.dart';
 import 'package:vola_fix/data/financials.dart';
 import 'package:vola_fix/data/part_skus.dart';
+import 'package:vola_fix/data/partner_tracking.dart';
 import 'package:vola_fix/data/payments/payment_processor.dart';
 import 'package:vola_fix/data/photo_templates.dart';
 import 'package:vola_fix/data/schedule.dart';
@@ -15,6 +17,10 @@ import 'package:vola_fix/data/shop_scope.dart';
 import 'package:vola_fix/data/tickets_repository.dart';
 import 'package:vola_fix/data/warranty.dart';
 import 'package:vola_fix/features/checkout/checkout_page.dart';
+import 'package:vola_fix/features/invoicing/invoicing_page.dart';
+import 'package:vola_fix/features/invoicing/retail_tab.dart';
+import 'package:vola_fix/features/partners/partner_tracking_page.dart';
+import 'package:vola_fix/features/tickets/partner_resale_panel.dart';
 import 'package:vola_fix/features/tickets/required_parts_dialog.dart';
 import 'package:vola_fix/features/tickets/ticket_detail_page.dart';
 import 'package:vola_fix/features/tickets/ticket_payments_panel.dart';
@@ -858,6 +864,28 @@ class FakeTicketsRepository implements TicketsRepository {
     _detail = detail.copyWith(
       report2CompletedAt: completed ? DateTime(2026, 2, 3, 11, 30) : null,
       clearReport2: !completed,
+    );
+    _detailUpdates.add(_detail);
+  }
+
+  @override
+  Future<void> setTicketWarrantyCovered(int ticketId, bool covered) async {
+    final detail = _detail;
+    if (detail == null || detail.summary.id != ticketId) return;
+    _detail = detail.copyWith(
+      warrantyCovered: covered,
+      originalTicketNumber: covered ? detail.originalTicketNumber : null,
+    );
+    _detailUpdates.add(_detail);
+  }
+
+  @override
+  Future<void> setTicketOriginalTicketNumber(int ticketId, String? value) async {
+    final detail = _detail;
+    if (detail == null || detail.summary.id != ticketId) return;
+    final cleaned = (value ?? '').trim();
+    _detail = detail.copyWith(
+      originalTicketNumber: cleaned.isEmpty ? null : cleaned,
     );
     _detailUpdates.add(_detail);
   }
@@ -1900,6 +1928,359 @@ void main() {
     await tester.tap(find.text('Closed Tickets').first);
     await tester.pumpAndSettle();
     expect(find.text('PF-000001'), findsOneWidget);
+  });
+
+  testWidgets('invoicing offers a Retail tab', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final database = AppDatabase.withExecutor(NativeDatabase.memory());
+    final previousDatabase = AppDatabase.instance;
+    AppDatabase.instance = database;
+    addTearDown(() async {
+      AppDatabase.instance = previousDatabase;
+      await database.close();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShopScope(
+          tickets: FakeTicketsRepository(),
+          child: const Scaffold(body: InvoicingPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Retail'), findsOneWidget);
+    await tester.tap(find.text('Retail'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'GPRC units appear when Report 3 is complete; other partner units '
+        'appear when the ticket is closed.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('tracking tags save a recommended price and full kit',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final database = AppDatabase.withExecutor(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShopScope(
+          tickets: FakeTicketsRepository(),
+          child: PartnerTrackingPage(database: database),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('partners-tags')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tag-add')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('tag-code')), 'ntr1');
+    await tester.enterText(
+      find.byKey(const Key('tag-label')),
+      'Nintendo DS Lite',
+    );
+    await tester.enterText(find.byKey(const Key('tag-price')), '100');
+    await tester.enterText(find.byKey(const Key('tag-kit')), 'NDS');
+    await tester.tap(find.byKey(const Key('tag-kit-add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('tag-kit')), 'Charger');
+    await tester.tap(find.byKey(const Key('tag-kit-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tag-save')));
+    await tester.pumpAndSettle();
+
+    final tags = await loadPartnerTags(database);
+    expect(tags.single.code, 'NTR1');
+    expect(tags.single.label, 'Nintendo DS Lite');
+    expect(tags.single.recommendedPriceCents, 10000);
+    expect(tags.single.kitItems, ['NDS', 'Charger']);
+    expect(find.text('PFNTR1-000000'), findsOneWidget);
+    expect(
+      find.text('Recommended \$100.00 · Full kit: NDS, Charger'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('report 3 sets the partner resale price',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final database = AppDatabase.withExecutor(NativeDatabase.memory());
+    final previousDatabase = AppDatabase.instance;
+    AppDatabase.instance = database;
+    addTearDown(() async {
+      AppDatabase.instance = previousDatabase;
+      await database.close();
+    });
+
+    await savePartnerTags(database, const [
+      PartnerTag(
+        code: 'NTR1',
+        label: 'Nintendo DS Lite',
+        recommendedPriceCents: 10000,
+        kitItems: ['NDS', 'Charger'],
+      ),
+    ]);
+    await assignTrackingNumber(database, ticketId: 21, code: 'NTR1');
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: PartnerResalePricePanel(ticketId: 21)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Recommended \$100.00 for a full NTR1 kit'),
+      findsOneWidget,
+    );
+    final priceField = find.byKey(const Key('partner-resale-price'));
+    expect(
+      tester.widget<TextField>(priceField).controller!.text,
+      '100.00',
+    );
+    expect(find.text('Full kit'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('partner-kit-Charger')));
+    await tester.pumpAndSettle();
+    expect(find.text('1/2 included'), findsOneWidget);
+
+    await tester.enterText(priceField, '60');
+    await tester.enterText(
+      find.byKey(const Key('partner-resale-note')),
+      'charger and case',
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+
+    final resale = await loadPartnerResale(database, 21);
+    expect(resale.priceCents, 6000);
+    expect(resale.note, 'charger and case');
+    expect(resale.kitItems, ['NDS']);
+  });
+
+  testWidgets('retail lists closed partner units and records a sale',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final database = AppDatabase.withExecutor(NativeDatabase.memory());
+    final previousDatabase = AppDatabase.instance;
+    AppDatabase.instance = database;
+    addTearDown(() async {
+      AppDatabase.instance = previousDatabase;
+      await database.close();
+    });
+
+    await savePartnerResale(
+      database,
+      11,
+      const PartnerResale(priceCents: 12500, note: 'charger'),
+    );
+    final repository = FakeTicketsRepository();
+    repository.boardTickets.add(
+      TicketBoardEntry(
+        id: 11,
+        number: 'PF-000011',
+        status: TicketStatus.closed,
+        customerName: '',
+        device: 'Nintendo DS Lite',
+        complaint: 'Repair',
+        createdAt: DateTime(2026, 11, 1),
+        pickedUpAt: DateTime(2026, 12, 1),
+        partnerName: 'GPRC',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShopScope(
+          tickets: repository,
+          child: const Scaffold(body: RetailTab()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nintendo DS Lite'), findsOneWidget);
+    expect(find.text('GPRC · PF-000011'), findsOneWidget);
+    expect(find.text('Includes: charger'), findsOneWidget);
+    expect(find.text('Resale \$125.00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('retail-sell-11')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sell Nintendo DS Lite'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('retail-sale-buyer')),
+      'Ada',
+    );
+    await tester.tap(find.byKey(const Key('retail-complete-sale')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('For sale (0)'), findsOneWidget);
+    expect(find.text('Sold (1)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('retail-show-sold')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nintendo DS Lite'), findsOneWidget);
+    expect(find.textContaining('Ada · '), findsOneWidget);
+    expect(find.text('\$125.00'), findsOneWidget);
+
+    final sales = await loadPartnerRetailSales(database);
+    expect(sales[11]?.priceCents, 12500);
+    expect(sales[11]?.buyerName, 'Ada');
+  });
+
+  testWidgets('retail shows the tag recommended price for a full kit',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final database = AppDatabase.withExecutor(NativeDatabase.memory());
+    final previousDatabase = AppDatabase.instance;
+    AppDatabase.instance = database;
+    addTearDown(() async {
+      AppDatabase.instance = previousDatabase;
+      await database.close();
+    });
+
+    await savePartnerTags(database, const [
+      PartnerTag(
+        code: 'NTR1',
+        label: 'Nintendo DS Lite',
+        recommendedPriceCents: 10000,
+        kitItems: ['NDS', 'Charger'],
+      ),
+    ]);
+    await assignTrackingNumber(database, ticketId: 12, code: 'NTR1');
+
+    final repository = FakeTicketsRepository();
+    repository.boardTickets.add(
+      TicketBoardEntry(
+        id: 12,
+        number: 'PF-000012',
+        status: TicketStatus.closed,
+        customerName: '',
+        device: 'Nintendo DS Lite',
+        complaint: 'Repair',
+        createdAt: DateTime(2026, 11, 2),
+        pickedUpAt: DateTime(2026, 12, 2),
+        partnerName: 'GPRC',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShopScope(
+          tickets: repository,
+          child: const Scaffold(body: RetailTab()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Resale \$100.00 (recommended)'), findsOneWidget);
+    expect(
+      find.text('Full kit: NDS, Charger · complete'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('retail-sell-12')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Recommended \$100.00 for a full NTR1 kit'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('retail-sale-price')))
+          .controller!
+          .text,
+      '100.00',
+    );
+    expect(find.text('Full kit'), findsWidgets);
+  });
+
+  testWidgets('GPRC units are for sale once report 3 completes',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final database = AppDatabase.withExecutor(NativeDatabase.memory());
+    final previousDatabase = AppDatabase.instance;
+    AppDatabase.instance = database;
+    addTearDown(() async {
+      AppDatabase.instance = previousDatabase;
+      await database.close();
+    });
+
+    final repository = FakeTicketsRepository();
+    repository.boardTickets.addAll([
+      TicketBoardEntry(
+        id: 13,
+        number: 'PF-000013',
+        status: TicketStatus.ready,
+        customerName: '',
+        device: 'Nintendo DS Lite',
+        complaint: 'Repair',
+        createdAt: DateTime(2026, 11, 3),
+        partnerName: 'GPRC',
+        report3CompletedAt: DateTime(2026, 12, 9),
+      ),
+      TicketBoardEntry(
+        id: 14,
+        number: 'PF-000014',
+        status: TicketStatus.ready,
+        customerName: '',
+        device: 'Game Boy Color',
+        complaint: 'Repair',
+        createdAt: DateTime(2026, 11, 4),
+        partnerName: 'Alpha Pawn',
+        report3CompletedAt: DateTime(2026, 12, 9),
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShopScope(
+          tickets: repository,
+          child: const Scaffold(body: RetailTab()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('For sale (1)'), findsOneWidget);
+    expect(find.text('Nintendo DS Lite'), findsOneWidget);
+    expect(find.text('Game Boy Color'), findsNothing);
+    expect(find.text('GPRC · PF-000013'), findsOneWidget);
   });
 
   testWidgets('closed ticket reopens for warranty work',

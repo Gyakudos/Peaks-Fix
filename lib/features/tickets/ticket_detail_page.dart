@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -10,6 +10,7 @@ import '../../data/database.dart';
 import '../../data/print_documents.dart';
 import '../../data/shop_scope.dart';
 import '../../data/tickets_repository.dart';
+import '../../shell/app_access.dart';
 import '../capture/phone_capture_dialog.dart';
 import 'partner_resale_panel.dart';
 import 'partner_tracking_badge.dart';
@@ -55,7 +56,7 @@ class TicketDetailPage extends StatelessWidget {
         return _shell(
           context,
           title: entry.summary.number,
-          child: _TicketBody(entry: entry),
+          child: _TicketBody(entry: entry, repository: repository),
         );
       },
     );
@@ -77,9 +78,10 @@ class TicketDetailPage extends StatelessWidget {
 }
 
 class _TicketBody extends StatelessWidget {
-  const _TicketBody({required this.entry});
+  const _TicketBody({required this.entry, required this.repository});
 
   final TicketDetailEntry entry;
+  final TicketsRepository repository;
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +238,8 @@ class _TicketBody extends StatelessWidget {
               report1CompletedAt: entry.report1CompletedAt,
               report2CompletedAt: entry.report2CompletedAt,
               report3CompletedAt: entry.report3CompletedAt,
+              warrantyCovered: entry.warrantyCovered,
+              originalTicketNumber: entry.originalTicketNumber,
               isPartner: summary.partnerName.isNotEmpty,
             ),
           ],
@@ -338,8 +342,8 @@ class _TicketStaffAssignmentState extends State<_TicketStaffAssignment> {
                               assigned?.id != staff.id || assignedIsClockedIn,
                           child: Text(
                             assigned?.id == staff.id && !assignedIsClockedIn
-                                ? '${staff.name} · off shift'
-                                : '${staff.name} · ${staff.job}',
+                                ? '${staff.name} Â· off shift'
+                                : '${staff.name} Â· ${staff.job}',
                           ),
                         ),
                     ],
@@ -379,7 +383,7 @@ class _ReportSubtitle extends StatelessWidget {
       builder: (context, snapshot) {
         final staff = snapshot.data;
         return Text(
-          staff == null ? fallbackText : '$fallbackText · ${staff.name}',
+          staff == null ? fallbackText : '$fallbackText Â· ${staff.name}',
         );
       },
     );
@@ -693,6 +697,8 @@ class _ReportsCard extends StatelessWidget {
     required this.report1CompletedAt,
     required this.report2CompletedAt,
     required this.report3CompletedAt,
+    required this.warrantyCovered,
+    required this.originalTicketNumber,
     this.isPartner = false,
   });
 
@@ -705,6 +711,8 @@ class _ReportsCard extends StatelessWidget {
   final DateTime? report1CompletedAt;
   final DateTime? report2CompletedAt;
   final DateTime? report3CompletedAt;
+  final bool warrantyCovered;
+  final String? originalTicketNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -901,6 +909,13 @@ class _ReportsCard extends StatelessWidget {
                         ticketNumber: ticketNumber,
                         repository: repository,
                         keyPrefix: 'report1',
+                        warrantyCovered: warrantyCovered,
+                        canSetWarranty: AppSessionScope.accessOf(context).isAdmin,
+                        onWarrantyChanged: (value) =>
+                            repository.setTicketWarrantyCovered(ticketId, value),
+                        originalTicketNumber: originalTicketNumber,
+                        onOriginalTicketNumberChanged: (v) =>
+                            repository.setTicketOriginalTicketNumber(ticketId, v),
                       ),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -927,7 +942,7 @@ class _ReportsCard extends StatelessWidget {
                     reportKind: ReportKind.technical,
                     fallbackText: report1CompletedAt == null
                         ? 'Complete report 1 to unlock'
-                        : 'Bench notes and photos · internal',
+                        : 'Bench notes and photos Â· internal',
                   ),
                   icon: report1CompletedAt == null
                       ? Icons.lock_outline
@@ -989,6 +1004,13 @@ class _ReportsCard extends StatelessWidget {
                                 ticketNumber: ticketNumber,
                                 repository: repository,
                                 keyPrefix: 'report2',
+                                warrantyCovered: warrantyCovered,
+                                canSetWarranty: AppSessionScope.accessOf(context).isAdmin,
+                                onWarrantyChanged: (value) =>
+                                    repository.setTicketWarrantyCovered(ticketId, value),
+                                originalTicketNumber: originalTicketNumber,
+                                onOriginalTicketNumberChanged: (v) =>
+                                    repository.setTicketOriginalTicketNumber(ticketId, v),
                               ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(40, 0, 8, 12),
@@ -1040,7 +1062,7 @@ class _ReportsCard extends StatelessWidget {
                   subtitle: _ReportSubtitle(
                     ticketId: ticketId,
                     reportKind: ReportKind.client,
-                    fallbackText: 'Editable draft · review before sharing',
+                    fallbackText: 'Editable draft Â· review before sharing',
                   ),
                   icon: Icons.description_outlined,
                   status: report3CompletedAt == null ? 'Draft' : 'Completed',
@@ -1058,6 +1080,10 @@ class _ReportsCard extends StatelessWidget {
                           ticketId: ticketId,
                           title: 'Client report dates',
                         ),
+                      if (isPartner) ...[
+                        PartnerResalePricePanel(ticketId: ticketId),
+                        const SizedBox(height: 12),
+                      ],
                       ClientReportDraftEditor(
                         ticketId: ticketId,
                         ticketNumber: ticketNumber,
@@ -1071,6 +1097,13 @@ class _ReportsCard extends StatelessWidget {
                           ticketNumber: ticketNumber,
                           repository: repository,
                           keyPrefix: 'report3',
+                          warrantyCovered: warrantyCovered,
+                          canSetWarranty: AppSessionScope.accessOf(context).isAdmin,
+                          onWarrantyChanged: (value) =>
+                              repository.setTicketWarrantyCovered(ticketId, value),
+                          originalTicketNumber: originalTicketNumber,
+                          onOriginalTicketNumberChanged: (v) =>
+                              repository.setTicketOriginalTicketNumber(ticketId, v),
                         ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(40, 8, 8, 12),
@@ -1095,7 +1128,7 @@ class _ReportsCard extends StatelessWidget {
                         completedAt: report3CompletedAt,
                         title: 'Report 3 complete',
                         completeLabel: 'Complete report 3',
-                        completedHint: 'Client report done · sent to checkout',
+                        completedHint: 'Client report done Â· sent to checkout',
                         pendingHint: 'Completing the client report sends the '
                             'ticket to Checkout.',
                         completeKey: const Key('complete-report3'),
@@ -1135,16 +1168,16 @@ class _ReportsCard extends StatelessWidget {
   }
 
   String _intakeSummary(PhotoChecklist? checklist) {
-    if (checklist == null) return 'Checklist · made at intake';
+    if (checklist == null) return 'Checklist Â· made at intake';
     if (checklist.isEmpty) {
-      return 'Checklist + photos · made at intake';
+      return 'Checklist + photos Â· made at intake';
     }
     final required = checklist.slots.where((slot) => slot.required).length;
     final captured =
         checklist.slots.where((slot) => slot.required && slot.captured).length;
     final family = checklist.templateName ?? checklist.templateKey;
     return '$captured of $required required photos'
-        '${family == null ? '' : ' · $family'}';
+        '${family == null ? '' : ' Â· $family'}';
   }
 
   Future<void> _addOptionalPhoto(
@@ -1315,7 +1348,7 @@ class _ReportOneFooter extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${_dateTimeLabel(completedAt!)} · report 2 unlocked',
+                    '${_dateTimeLabel(completedAt!)} Â· report 2 unlocked',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -1335,7 +1368,7 @@ class _ReportOneFooter extends StatelessWidget {
 
     final String hint;
     if (checklist == null) {
-      hint = 'Loading the photo checklist…';
+      hint = 'Loading the photo checklistâ€¦';
     } else if (checklist!.isEmpty) {
       hint = 'This job has no photo checklist, so it can be completed now.';
     } else if (_canComplete) {
@@ -1551,7 +1584,7 @@ class _ReportCompletionFooterState extends State<_ReportCompletionFooter> {
                     ),
                   ),
                   Text(
-                    '${_dateTimeLabel(completedAt)} · ${widget.completedHint}',
+                    '${_dateTimeLabel(completedAt)} Â· ${widget.completedHint}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -1712,7 +1745,7 @@ class _IntakeNotesFieldState extends State<_IntakeNotesField> {
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               labelText: 'Condition notes',
-              hintText: 'Scratches, cracks, stickers, missing parts — anything '
+              hintText: 'Scratches, cracks, stickers, missing parts â€” anything '
                   'the photos do not show.',
               border: OutlineInputBorder(),
               alignLabelWithHint: true,
@@ -1751,7 +1784,7 @@ class _IntakeNotesFieldState extends State<_IntakeNotesField> {
           ),
           const SizedBox(width: 7),
           Text(
-            'Saving…',
+            'Savingâ€¦',
             style: style?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
         ],
@@ -1898,3 +1931,19 @@ class _Missing extends StatelessWidget {
     );
   }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

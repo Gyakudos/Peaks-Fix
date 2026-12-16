@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:math';
 
 import 'package:drift/drift.dart';
@@ -246,7 +246,7 @@ class DeviceModels extends Table {
   TextColumn get name => text().withLength(min: 1, max: 80)();
 
   /// Position inside the brand's model list. Seeded models are numbered, so the
-  /// picker can show `DualShock 1 … 4, DualSense 5` in generation order instead
+  /// picker can show `DualShock 1 â€¦ 4, DualSense 5` in generation order instead
   /// of alphabetically. `0` means "not chosen yet" and sorts after the rest.
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 
@@ -396,6 +396,13 @@ class Tickets extends Table {
   IntColumn get gstCents => integer().withDefault(const Constant(0))();
   IntColumn get pstCents => integer().withDefault(const Constant(0))();
 
+  /// When true the repair is covered by warranty: the customer owes nothing.
+  BoolColumn get warrantyCovered =>
+      boolean().withDefault(const Constant(false))();
+
+  /// If this is a warranty re-repair, the original ticket number (or reference).
+  TextColumn get originalTicketNumber => text().nullable()();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get dueAt => dateTime().nullable()();
@@ -409,7 +416,7 @@ class Tickets extends Table {
 }
 
 /// Shop-applied tracking stickers: a random number such as `G-482913057`,
-/// written once and never issued again. Two copies go on each device — one on
+/// written once and never issued again. Two copies go on each device â€” one on
 /// the outside, one inside. The tag is what identifies a unit at pickup, in the
 /// workshop and on the client report, even when the factory serial is gone.
 class ShopTags extends Table {
@@ -496,7 +503,7 @@ class TicketReports extends Table {
   /// Warranty length in days, counted from [warrantyStartAt].
   IntColumn get warrantyDays => integer().nullable()();
 
-  /// Start of cover — normally the pickup/completion date, captured when the
+  /// Start of cover â€” normally the pickup/completion date, captured when the
   /// client report is finalised, not when it was drafted.
   DateTimeColumn get warrantyStartAt => dateTime().nullable()();
 
@@ -596,7 +603,7 @@ class Parts extends Table {
   /// The part's brand or manufacturer.
   TextColumn get brand => text().nullable()();
 
-  /// Labour only: the technician level (1 = Tech 1 … 3 = Tech 3) needed.
+  /// Labour only: the technician level (1 = Tech 1 â€¦ 3 = Tech 3) needed.
   IntColumn get jobLevel => integer().nullable()();
   TextColumn get category => text().nullable()();
   TextColumn get location => text().nullable()();
@@ -753,7 +760,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Compared between host and clients so a mismatched build can't migrate or
   /// misread the shared database.
-  static const int currentSchemaVersion = 28;
+  static const int currentSchemaVersion = 30;
 
   /// The app's database: local, shared as a host, or a host's, chosen at
   /// startup in `main`.
@@ -781,7 +788,7 @@ class AppDatabase extends _$AppDatabase {
   /// v3 added per-device Report 1 checklists: templates, a template key on the
   /// model and ticket, and the slot snapshot copied at intake.
   /// v4 added `device_models.sort_order` so the picker follows the catalog's
-  /// own order (controllers 1 → 5) rather than the alphabet.
+  /// own order (controllers 1 â†’ 5) rather than the alphabet.
   /// v5 added `tickets.device_side` for devices booked one half at a time,
   /// starting with the single Joy-Con.
   /// v6 added `tickets.intake_notes` for the Report 1 condition notes.
@@ -1024,6 +1031,12 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 28) {
             await m.addColumn(parts, parts.jobLevel);
+          }
+          if (from < 29) {
+            await m.addColumn(tickets, tickets.warrantyCovered);
+          }
+          if (from < 30) {
+            await m.addColumn(tickets, tickets.originalTicketNumber);
           }
         },
       );
@@ -1704,7 +1717,7 @@ class AppDatabase extends _$AppDatabase {
   /// random digits.
   ///
   /// Every tag is recorded in [shopTags] and is never issued twice, even after
-  /// a ticket is deleted. Two stickers are printed per tag — one for the
+  /// a ticket is deleted. Two stickers are printed per tag â€” one for the
   /// outside of the device, one for the inside. When [ticketId] is given the
   /// ticket's current tag is updated to match.
   Future<String> issueShopTag({int? ticketId}) =>
@@ -2662,6 +2675,52 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<void> setTicketWarrantyCovered(int ticketId, bool covered) async {
+    await transaction(() async {
+      if (covered) {
+        // Refund any deposits so warranty negates all customer cost (including deposits).
+        final existing = await (select(payments)
+              ..where((p) => p.ticketId.equals(ticketId)))
+            .get();
+        for (final p in existing) {
+          if (p.kind == PaymentKind.deposit) {
+            await into(payments).insert(
+              PaymentsCompanion.insert(
+                ticketId: ticketId,
+                amountCents: p.amountCents,
+                method: p.method,
+                kind: PaymentKind.refund,
+              ),
+            );
+          }
+        }
+        await (update(tickets)..where((ticket) => ticket.id.equals(ticketId)))
+            .write(TicketsCompanion(
+          warrantyCovered: const Value(true),
+          updatedAt: Value(DateTime.now()),
+        ));
+      } else {
+        await (update(tickets)..where((ticket) => ticket.id.equals(ticketId)))
+            .write(TicketsCompanion(
+          warrantyCovered: const Value(false),
+          originalTicketNumber: const Value(null),
+          updatedAt: Value(DateTime.now()),
+        ));
+      }
+    });
+  }
+
+  Future<void> setTicketOriginalTicketNumber(int ticketId, String? value) async {
+    final cleaned = (value ?? '').trim();
+    await (update(tickets)..where((ticket) => ticket.id.equals(ticketId)))
+        .write(
+      TicketsCompanion(
+        originalTicketNumber: Value(cleaned.isEmpty ? null : cleaned),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
   /// The next free shop SKU in `NNN-NNN` form.
   Future<String> nextPartSku() async {
     final query = selectOnly(parts)..addColumns([parts.sku]);
@@ -3365,6 +3424,12 @@ class AppDatabase extends _$AppDatabase {
     if (amountCents < 1) {
       throw ArgumentError.value(amountCents, 'amountCents', 'must be positive');
     }
+    final ticket = await (select(tickets)
+          ..where((row) => row.id.equals(ticketId)))
+        .getSingleOrNull();
+    if (ticket?.warrantyCovered == true) {
+      throw StateError('Warranty covers this ticket; deposits are not required.');
+    }
     await into(payments).insert(
       PaymentsCompanion.insert(
         ticketId: ticketId,
@@ -3453,9 +3518,9 @@ class AppDatabase extends _$AppDatabase {
         (sum, item) => sum + item.quantity * item.unitPriceCents,
       );
       final discount = await _ticketDiscountCents(ticket!, items);
-      final total = subtotal - discount;
+      final total = ticket.warrantyCovered ? 0 : (subtotal - discount);
       final taxes = await taxConfig();
-      final amountDue = total + taxes.taxCentsFor(total);
+      final amountDue = ticket.warrantyCovered ? 0 : (total + taxes.taxCentsFor(total));
       final paymentsForTicket = await (select(payments)
             ..where((payment) => payment.ticketId.equals(ticketId)))
           .get();
@@ -3467,6 +3532,9 @@ class AppDatabase extends _$AppDatabase {
                 ? -payment.amountCents
                 : payment.amountCents),
       );
+      if (amountDue <= 0) {
+        throw StateError('No balance is due on a warranty ticket.');
+      }
       if (amountCents > amountDue - paid) {
         throw StateError('Payment exceeds the outstanding balance.');
       }
@@ -3498,11 +3566,11 @@ class AppDatabase extends _$AppDatabase {
         (sum, item) => sum + item.quantity * item.unitPriceCents,
       );
       final discount = await _ticketDiscountCents(ticket, items);
-      final taxable = subtotal - discount;
+      final taxable = ticket.warrantyCovered ? 0 : (subtotal - discount);
       final taxes = await taxConfig();
-      final gst = taxes.gstCentsFor(taxable);
-      final pst = taxes.pstCentsFor(taxable);
-      final total = taxable + gst + pst;
+      final gst = ticket.warrantyCovered ? 0 : taxes.gstCentsFor(taxable);
+      final pst = ticket.warrantyCovered ? 0 : taxes.pstCentsFor(taxable);
+      final total = ticket.warrantyCovered ? 0 : (taxable + gst + pst);
       final paymentsForTicket = await (select(payments)
             ..where((payment) => payment.ticketId.equals(ticketId)))
           .get();
@@ -3514,7 +3582,7 @@ class AppDatabase extends _$AppDatabase {
                 ? -payment.amountCents
                 : payment.amountCents),
       );
-      if (paid < total) {
+      if (!ticket.warrantyCovered && paid < total) {
         throw StateError(
             'The invoice must be paid before closing this ticket.');
       }

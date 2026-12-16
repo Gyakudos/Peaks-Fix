@@ -4,6 +4,7 @@ import '../../data/database.dart';
 import '../../data/till.dart';
 import '../checkout/checkout_page.dart';
 import '../tickets/tickets_page.dart';
+import 'retail_tab.dart';
 import 'till_dialogs.dart';
 
 /// Checkout and closed tickets in one place, plus Open Day / Close Day.
@@ -41,7 +42,7 @@ class _InvoicingPageState extends State<InvoicingPage> {
     final open = _last?.type == TillEventType.open;
     final theme = Theme.of(context);
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Column(
         children: [
           Row(
@@ -51,6 +52,7 @@ class _InvoicingPageState extends State<InvoicingPage> {
                   tabs: [
                     Tab(text: 'Checkout'),
                     Tab(text: 'Closed Tickets'),
+                    Tab(text: 'Retail'),
                   ],
                 ),
               ),
@@ -89,6 +91,7 @@ class _InvoicingPageState extends State<InvoicingPage> {
               children: [
                 CheckoutPage(),
                 TicketsPage(closedOnly: true),
+                RetailTab(),
               ],
             ),
           ),

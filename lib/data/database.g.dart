@@ -1109,7 +1109,7 @@ class DeviceModel extends DataClass implements Insertable<DeviceModel> {
   final String name;
 
   /// Position inside the brand's model list. Seeded models are numbered, so the
-  /// picker can show `DualShock 1 … 4, DualSense 5` in generation order instead
+  /// picker can show `DualShock 1 â€¦ 4, DualSense 5` in generation order instead
   /// of alphabetically. `0` means "not chosen yet" and sorts after the rest.
   final int sortOrder;
 
@@ -3044,6 +3044,22 @@ class $TicketsTable extends Tickets with TableInfo<$TicketsTable, Ticket> {
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(0));
+  static const VerificationMeta _warrantyCoveredMeta =
+      const VerificationMeta('warrantyCovered');
+  @override
+  late final GeneratedColumn<bool> warrantyCovered = GeneratedColumn<bool>(
+      'warranty_covered', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("warranty_covered" IN (0, 1))'),
+      defaultValue: const Constant(false));
+  static const VerificationMeta _originalTicketNumberMeta =
+      const VerificationMeta('originalTicketNumber');
+  @override
+  late final GeneratedColumn<String> originalTicketNumber =
+      GeneratedColumn<String>('original_ticket_number', aliasedName, true,
+          type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -3112,6 +3128,8 @@ class $TicketsTable extends Tickets with TableInfo<$TicketsTable, Ticket> {
         partnerLabourPercent,
         gstCents,
         pstCents,
+        warrantyCovered,
+        originalTicketNumber,
         createdAt,
         updatedAt,
         dueAt,
@@ -3299,6 +3317,18 @@ class $TicketsTable extends Tickets with TableInfo<$TicketsTable, Ticket> {
       context.handle(_pstCentsMeta,
           pstCents.isAcceptableOrUnknown(data['pst_cents']!, _pstCentsMeta));
     }
+    if (data.containsKey('warranty_covered')) {
+      context.handle(
+          _warrantyCoveredMeta,
+          warrantyCovered.isAcceptableOrUnknown(
+              data['warranty_covered']!, _warrantyCoveredMeta));
+    }
+    if (data.containsKey('original_ticket_number')) {
+      context.handle(
+          _originalTicketNumberMeta,
+          originalTicketNumber.isAcceptableOrUnknown(
+              data['original_ticket_number']!, _originalTicketNumberMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -3408,6 +3438,11 @@ class $TicketsTable extends Tickets with TableInfo<$TicketsTable, Ticket> {
           .read(DriftSqlType.int, data['${effectivePrefix}gst_cents'])!,
       pstCents: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}pst_cents'])!,
+      warrantyCovered: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}warranty_covered'])!,
+      originalTicketNumber: attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}original_ticket_number']),
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -3515,6 +3550,12 @@ class Ticket extends DataClass implements Insertable<Ticket> {
   /// rewrite an old invoice. Revenue stays pre-tax on Financial.
   final int gstCents;
   final int pstCents;
+
+  /// When true the repair is covered by warranty: the customer owes nothing.
+  final bool warrantyCovered;
+
+  /// If this is a warranty re-repair, the original ticket number (or reference).
+  final String? originalTicketNumber;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? dueAt;
@@ -3554,6 +3595,8 @@ class Ticket extends DataClass implements Insertable<Ticket> {
       required this.partnerLabourPercent,
       required this.gstCents,
       required this.pstCents,
+      required this.warrantyCovered,
+      this.originalTicketNumber,
       required this.createdAt,
       required this.updatedAt,
       this.dueAt,
@@ -3638,6 +3681,10 @@ class Ticket extends DataClass implements Insertable<Ticket> {
     map['partner_labour_percent'] = Variable<int>(partnerLabourPercent);
     map['gst_cents'] = Variable<int>(gstCents);
     map['pst_cents'] = Variable<int>(pstCents);
+    map['warranty_covered'] = Variable<bool>(warrantyCovered);
+    if (!nullToAbsent || originalTicketNumber != null) {
+      map['original_ticket_number'] = Variable<String>(originalTicketNumber);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     if (!nullToAbsent || dueAt != null) {
@@ -3721,6 +3768,10 @@ class Ticket extends DataClass implements Insertable<Ticket> {
       partnerLabourPercent: Value(partnerLabourPercent),
       gstCents: Value(gstCents),
       pstCents: Value(pstCents),
+      warrantyCovered: Value(warrantyCovered),
+      originalTicketNumber: originalTicketNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(originalTicketNumber),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       dueAt:
@@ -3781,6 +3832,9 @@ class Ticket extends DataClass implements Insertable<Ticket> {
           serializer.fromJson<int>(json['partnerLabourPercent']),
       gstCents: serializer.fromJson<int>(json['gstCents']),
       pstCents: serializer.fromJson<int>(json['pstCents']),
+      warrantyCovered: serializer.fromJson<bool>(json['warrantyCovered']),
+      originalTicketNumber:
+          serializer.fromJson<String?>(json['originalTicketNumber']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       dueAt: serializer.fromJson<DateTime?>(json['dueAt']),
@@ -3828,6 +3882,8 @@ class Ticket extends DataClass implements Insertable<Ticket> {
       'partnerLabourPercent': serializer.toJson<int>(partnerLabourPercent),
       'gstCents': serializer.toJson<int>(gstCents),
       'pstCents': serializer.toJson<int>(pstCents),
+      'warrantyCovered': serializer.toJson<bool>(warrantyCovered),
+      'originalTicketNumber': serializer.toJson<String?>(originalTicketNumber),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'dueAt': serializer.toJson<DateTime?>(dueAt),
@@ -3870,6 +3926,8 @@ class Ticket extends DataClass implements Insertable<Ticket> {
           int? partnerLabourPercent,
           int? gstCents,
           int? pstCents,
+          bool? warrantyCovered,
+          Value<String?> originalTicketNumber = const Value.absent(),
           DateTime? createdAt,
           DateTime? updatedAt,
           Value<DateTime?> dueAt = const Value.absent(),
@@ -3926,6 +3984,10 @@ class Ticket extends DataClass implements Insertable<Ticket> {
         partnerLabourPercent: partnerLabourPercent ?? this.partnerLabourPercent,
         gstCents: gstCents ?? this.gstCents,
         pstCents: pstCents ?? this.pstCents,
+        warrantyCovered: warrantyCovered ?? this.warrantyCovered,
+        originalTicketNumber: originalTicketNumber.present
+            ? originalTicketNumber.value
+            : this.originalTicketNumber,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         dueAt: dueAt.present ? dueAt.value : this.dueAt,
@@ -4004,6 +4066,12 @@ class Ticket extends DataClass implements Insertable<Ticket> {
           : this.partnerLabourPercent,
       gstCents: data.gstCents.present ? data.gstCents.value : this.gstCents,
       pstCents: data.pstCents.present ? data.pstCents.value : this.pstCents,
+      warrantyCovered: data.warrantyCovered.present
+          ? data.warrantyCovered.value
+          : this.warrantyCovered,
+      originalTicketNumber: data.originalTicketNumber.present
+          ? data.originalTicketNumber.value
+          : this.originalTicketNumber,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       dueAt: data.dueAt.present ? data.dueAt.value : this.dueAt,
@@ -4050,6 +4118,8 @@ class Ticket extends DataClass implements Insertable<Ticket> {
           ..write('partnerLabourPercent: $partnerLabourPercent, ')
           ..write('gstCents: $gstCents, ')
           ..write('pstCents: $pstCents, ')
+          ..write('warrantyCovered: $warrantyCovered, ')
+          ..write('originalTicketNumber: $originalTicketNumber, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('dueAt: $dueAt, ')
@@ -4094,6 +4164,8 @@ class Ticket extends DataClass implements Insertable<Ticket> {
         partnerLabourPercent,
         gstCents,
         pstCents,
+        warrantyCovered,
+        originalTicketNumber,
         createdAt,
         updatedAt,
         dueAt,
@@ -4137,6 +4209,8 @@ class Ticket extends DataClass implements Insertable<Ticket> {
           other.partnerLabourPercent == this.partnerLabourPercent &&
           other.gstCents == this.gstCents &&
           other.pstCents == this.pstCents &&
+          other.warrantyCovered == this.warrantyCovered &&
+          other.originalTicketNumber == this.originalTicketNumber &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.dueAt == this.dueAt &&
@@ -4178,6 +4252,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
   final Value<int> partnerLabourPercent;
   final Value<int> gstCents;
   final Value<int> pstCents;
+  final Value<bool> warrantyCovered;
+  final Value<String?> originalTicketNumber;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> dueAt;
@@ -4217,6 +4293,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
     this.partnerLabourPercent = const Value.absent(),
     this.gstCents = const Value.absent(),
     this.pstCents = const Value.absent(),
+    this.warrantyCovered = const Value.absent(),
+    this.originalTicketNumber = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.dueAt = const Value.absent(),
@@ -4257,6 +4335,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
     this.partnerLabourPercent = const Value.absent(),
     this.gstCents = const Value.absent(),
     this.pstCents = const Value.absent(),
+    this.warrantyCovered = const Value.absent(),
+    this.originalTicketNumber = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.dueAt = const Value.absent(),
@@ -4300,6 +4380,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
     Expression<int>? partnerLabourPercent,
     Expression<int>? gstCents,
     Expression<int>? pstCents,
+    Expression<bool>? warrantyCovered,
+    Expression<String>? originalTicketNumber,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? dueAt,
@@ -4348,6 +4430,9 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
         'partner_labour_percent': partnerLabourPercent,
       if (gstCents != null) 'gst_cents': gstCents,
       if (pstCents != null) 'pst_cents': pstCents,
+      if (warrantyCovered != null) 'warranty_covered': warrantyCovered,
+      if (originalTicketNumber != null)
+        'original_ticket_number': originalTicketNumber,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (dueAt != null) 'due_at': dueAt,
@@ -4390,6 +4475,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
       Value<int>? partnerLabourPercent,
       Value<int>? gstCents,
       Value<int>? pstCents,
+      Value<bool>? warrantyCovered,
+      Value<String?>? originalTicketNumber,
       Value<DateTime>? createdAt,
       Value<DateTime>? updatedAt,
       Value<DateTime?>? dueAt,
@@ -4429,6 +4516,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
       partnerLabourPercent: partnerLabourPercent ?? this.partnerLabourPercent,
       gstCents: gstCents ?? this.gstCents,
       pstCents: pstCents ?? this.pstCents,
+      warrantyCovered: warrantyCovered ?? this.warrantyCovered,
+      originalTicketNumber: originalTicketNumber ?? this.originalTicketNumber,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       dueAt: dueAt ?? this.dueAt,
@@ -4546,6 +4635,13 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
     if (pstCents.present) {
       map['pst_cents'] = Variable<int>(pstCents.value);
     }
+    if (warrantyCovered.present) {
+      map['warranty_covered'] = Variable<bool>(warrantyCovered.value);
+    }
+    if (originalTicketNumber.present) {
+      map['original_ticket_number'] =
+          Variable<String>(originalTicketNumber.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4600,6 +4696,8 @@ class TicketsCompanion extends UpdateCompanion<Ticket> {
           ..write('partnerLabourPercent: $partnerLabourPercent, ')
           ..write('gstCents: $gstCents, ')
           ..write('pstCents: $pstCents, ')
+          ..write('warrantyCovered: $warrantyCovered, ')
+          ..write('originalTicketNumber: $originalTicketNumber, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('dueAt: $dueAt, ')
@@ -5242,7 +5340,7 @@ class Part extends DataClass implements Insertable<Part> {
   /// The part's brand or manufacturer.
   final String? brand;
 
-  /// Labour only: the technician level (1 = Tech 1 … 3 = Tech 3) needed.
+  /// Labour only: the technician level (1 = Tech 1 â€¦ 3 = Tech 3) needed.
   final int? jobLevel;
   final String? category;
   final String? location;
@@ -7480,7 +7578,7 @@ class TicketReport extends DataClass implements Insertable<TicketReport> {
   /// Warranty length in days, counted from [warrantyStartAt].
   final int? warrantyDays;
 
-  /// Start of cover — normally the pickup/completion date, captured when the
+  /// Start of cover â€” normally the pickup/completion date, captured when the
   /// client report is finalised, not when it was drafted.
   final DateTime? warrantyStartAt;
 
@@ -15657,6 +15755,8 @@ typedef $$TicketsTableCreateCompanionBuilder = TicketsCompanion Function({
   Value<int> partnerLabourPercent,
   Value<int> gstCents,
   Value<int> pstCents,
+  Value<bool> warrantyCovered,
+  Value<String?> originalTicketNumber,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> dueAt,
@@ -15697,6 +15797,8 @@ typedef $$TicketsTableUpdateCompanionBuilder = TicketsCompanion Function({
   Value<int> partnerLabourPercent,
   Value<int> gstCents,
   Value<int> pstCents,
+  Value<bool> warrantyCovered,
+  Value<String?> originalTicketNumber,
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<DateTime?> dueAt,
@@ -15965,6 +16067,14 @@ class $$TicketsTableFilterComposer
 
   ColumnFilters<int> get pstCents => $composableBuilder(
       column: $table.pstCents, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get warrantyCovered => $composableBuilder(
+      column: $table.warrantyCovered,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get originalTicketNumber => $composableBuilder(
+      column: $table.originalTicketNumber,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -16302,6 +16412,14 @@ class $$TicketsTableOrderingComposer
   ColumnOrderings<int> get pstCents => $composableBuilder(
       column: $table.pstCents, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<bool> get warrantyCovered => $composableBuilder(
+      column: $table.warrantyCovered,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get originalTicketNumber => $composableBuilder(
+      column: $table.originalTicketNumber,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -16477,6 +16595,12 @@ class $$TicketsTableAnnotationComposer
 
   GeneratedColumn<int> get pstCents =>
       $composableBuilder(column: $table.pstCents, builder: (column) => column);
+
+  GeneratedColumn<bool> get warrantyCovered => $composableBuilder(
+      column: $table.warrantyCovered, builder: (column) => column);
+
+  GeneratedColumn<String> get originalTicketNumber => $composableBuilder(
+      column: $table.originalTicketNumber, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -16768,6 +16892,8 @@ class $$TicketsTableTableManager extends RootTableManager<
             Value<int> partnerLabourPercent = const Value.absent(),
             Value<int> gstCents = const Value.absent(),
             Value<int> pstCents = const Value.absent(),
+            Value<bool> warrantyCovered = const Value.absent(),
+            Value<String?> originalTicketNumber = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> dueAt = const Value.absent(),
@@ -16808,6 +16934,8 @@ class $$TicketsTableTableManager extends RootTableManager<
             partnerLabourPercent: partnerLabourPercent,
             gstCents: gstCents,
             pstCents: pstCents,
+            warrantyCovered: warrantyCovered,
+            originalTicketNumber: originalTicketNumber,
             createdAt: createdAt,
             updatedAt: updatedAt,
             dueAt: dueAt,
@@ -16849,6 +16977,8 @@ class $$TicketsTableTableManager extends RootTableManager<
             Value<int> partnerLabourPercent = const Value.absent(),
             Value<int> gstCents = const Value.absent(),
             Value<int> pstCents = const Value.absent(),
+            Value<bool> warrantyCovered = const Value.absent(),
+            Value<String?> originalTicketNumber = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> updatedAt = const Value.absent(),
             Value<DateTime?> dueAt = const Value.absent(),
@@ -16889,6 +17019,8 @@ class $$TicketsTableTableManager extends RootTableManager<
             partnerLabourPercent: partnerLabourPercent,
             gstCents: gstCents,
             pstCents: pstCents,
+            warrantyCovered: warrantyCovered,
+            originalTicketNumber: originalTicketNumber,
             createdAt: createdAt,
             updatedAt: updatedAt,
             dueAt: dueAt,

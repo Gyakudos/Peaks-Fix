@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/database.dart';
@@ -14,6 +14,11 @@ class TicketPaymentsPanel extends StatelessWidget {
     required this.ticketNumber,
     required this.repository,
     required this.keyPrefix,
+    this.warrantyCovered = false,
+    this.canSetWarranty = false,
+    this.onWarrantyChanged,
+    this.originalTicketNumber,
+    this.onOriginalTicketNumberChanged,
   });
 
   final int ticketId;
@@ -22,6 +27,17 @@ class TicketPaymentsPanel extends StatelessWidget {
 
   /// Keeps keys unique when the panel appears in more than one report.
   final String keyPrefix;
+
+  /// When true, the service is covered by warranty and the customer owes nothing.
+  final bool warrantyCovered;
+
+  /// Only admins may toggle warranty coverage.
+  final bool canSetWarranty;
+
+  final ValueChanged<bool>? onWarrantyChanged;
+
+  final String? originalTicketNumber;
+  final ValueChanged<String>? onOriginalTicketNumberChanged;
 
   static String _money(int cents) =>
       '${cents < 0 ? '-' : ''}\$${(cents.abs() / 100).toStringAsFixed(2)}';
@@ -136,7 +152,8 @@ class TicketPaymentsPanel extends StatelessWidget {
                 ? sum - payment.amountCents
                 : sum + payment.amountCents,
           );
-          final balance = invoice == null ? null : invoice.totalCents - paid;
+          final rawBalance = invoice == null ? null : invoice.totalCents - paid;
+          final balance = rawBalance == null ? null : (warrantyCovered && rawBalance < 0 ? 0 : rawBalance);
           return Padding(
             padding: const EdgeInsets.fromLTRB(40, 8, 8, 8),
             child: Container(
@@ -152,17 +169,66 @@ class TicketPaymentsPanel extends StatelessWidget {
                     children: [
                       Text('Payments', style: theme.textTheme.titleSmall),
                       const Spacer(),
+                      if (canSetWarranty)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              key: Key('$keyPrefix-warranty-covered'),
+                              value: warrantyCovered,
+                              onChanged: (value) =>
+                                  onWarrantyChanged?.call(value ?? false),
+                            ),
+                            const Text('Warranty'),
+                            const SizedBox(width: 12),
+                          ],
+                        )
+                      else if (warrantyCovered)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: Text(
+                            'Warranty (no charge)',
+                            style: TextStyle(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       FilledButton.tonalIcon(
                         key: Key('$keyPrefix-payment-add'),
-                        onPressed: () => _add(
-                          context,
-                          balance != null && balance > 0 ? balance : null,
-                        ),
+                        onPressed: warrantyCovered
+                            ? null
+                            : () => _add(
+                                  context,
+                                  balance != null && balance > 0 ? balance : null,
+                                ),
                         icon: const Icon(Icons.add, size: 18),
                         label: const Text('Add payment'),
                       ),
                     ],
                   ),
+                  if (warrantyCovered) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Warranty coverage: no cost to the customer (including deposit).',
+                        style: TextStyle(color: theme.colorScheme.primary),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (canSetWarranty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _OriginalTicketField(
+                          key: Key('$keyPrefix-original-ticket'),
+                          value: originalTicketNumber ?? '',
+                          onChanged: (v) => onOriginalTicketNumberChanged?.call(v),
+                        ),
+                      )
+                    else if ((originalTicketNumber ?? '').trim().isNotEmpty)
+                      Text('Original ticket: ${originalTicketNumber!.trim()}'),
+                    const SizedBox(height: 8),
+                  ],
                   const SizedBox(height: 6),
                   if (payments.isEmpty)
                     const Text('No payments received yet.')
@@ -174,8 +240,8 @@ class TicketPaymentsPanel extends StatelessWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                '${_kindLabel(payment.kind)} · '
-                                '${payment.method.label} · '
+                                '${_kindLabel(payment.kind)} Â· '
+                                '${payment.method.label} Â· '
                                 '${payment.at.year}-'
                                 '${payment.at.month.toString().padLeft(2, '0')}-'
                                 '${payment.at.day.toString().padLeft(2, '0')}',
@@ -319,6 +385,55 @@ class _AddPaymentDialog extends StatefulWidget {
   State<_AddPaymentDialog> createState() => _AddPaymentDialogState();
 }
 
+class _OriginalTicketField extends StatefulWidget {
+  const _OriginalTicketField({super.key, required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_OriginalTicketField> createState() => _OriginalTicketFieldState();
+}
+
+class _OriginalTicketFieldState extends State<_OriginalTicketField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _OriginalTicketField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && _controller.text != widget.value) {
+      _controller.text = widget.value;
+      _controller.selection = TextSelection.collapsed(offset: widget.value.length);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      decoration: const InputDecoration(
+        labelText: 'Original ticket (warranty reference)',
+        hintText: 'e.g. TKT-12345',
+        isDense: true,
+        border: OutlineInputBorder(),
+      ),
+      onChanged: widget.onChanged,
+    );
+  }
+}
+
 class _AddPaymentDialogState extends State<_AddPaymentDialog> {
   late final TextEditingController _amount = TextEditingController(
     text: widget.suggestedCents == null
@@ -406,3 +521,4 @@ class _AddPaymentDialogState extends State<_AddPaymentDialog> {
     );
   }
 }
+
